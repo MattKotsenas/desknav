@@ -21,13 +21,39 @@ jobs:
       - name: Build WPF fixture
         shell: pwsh
         run: dotnet build tests/Desknav.UIAutomation.Fixture -o "$env:RUNNER_TEMP/desktop-fixture"
-      - name: Check foreground input and capture fixture
+      - name: Build Desknav
+        shell: pwsh
+        run: dotnet build src/Desknav.App -o "$env:RUNNER_TEMP/desktop-app"
+      - name: Verify the smoke test detects missing labels
+        shell: powershell
+        run: |
+          $renderer = 'src/Desknav.UI.Wpf/WpfOverlayRenderer.cs'
+          $source = [IO.File]::ReadAllText((Resolve-Path $renderer))
+          $mutation = $source.Replace('Text = target.Label.Value,', 'Text = string.Empty,')
+          if ($source -ceq $mutation) { throw 'Could not suppress WPF label text.' }
+          try {
+            [IO.File]::WriteAllText((Resolve-Path $renderer), $mutation)
+            $mutant = Join-Path $env:RUNNER_TEMP 'app-without-labels'
+            dotnet build src/Desknav.App -o $mutant
+            if ($LASTEXITCODE -ne 0) { throw 'The negative-control build failed.' }
+            try {
+              ./eng/probes/actions-desktop.ps1 -AppPath (Join-Path $mutant 'Desknav.App.exe')
+            } catch {
+              if ($_.Exception.Message -ne 'Desknav did not expose multiple on-screen target labels after the hint gesture.') { throw }
+              Write-Output 'The smoke test rejected the build with suppressed labels.'
+              exit 0
+            }
+            throw 'The smoke test passed with no label text.'
+          } finally {
+            [IO.File]::WriteAllText((Resolve-Path $renderer), $source)
+          }
+      - name: Check overlay, dismissal, and foreground input
         shell: powershell
         run: ./eng/probes/actions-desktop.ps1
-      - name: Upload fixture screenshot
+      - name: Upload overlay screenshot
         uses: actions/upload-artifact@v4
         with:
-          name: actions-desktop-fixture
-          path: ${{ runner.temp }}/actions-desktop-fixture.png
+          name: actions-desktop-overlay
+          path: ${{ runner.temp }}/actions-desktop-overlay.png
           if-no-files-found: error
           retention-days: 1
