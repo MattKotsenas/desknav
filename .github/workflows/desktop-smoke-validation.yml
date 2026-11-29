@@ -1,0 +1,60 @@
+name: Validate desktop smoke
+on:
+  push:
+    branches: [feature/desktop-smoke-validation]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Regular test run leaves desktop input alone
+        shell: pwsh
+        run: |
+          dotnet test --project tests/Desknav.App.Tests --configuration Release --results-directory "$env:RUNNER_TEMP" --report-xunit --report-xunit-filename ordinary.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = [xml](Get-Content "$env:RUNNER_TEMP/ordinary.xml" -Raw)
+          $smoke = $report.SelectSingleNode("//test[@method='HintGestureShowsLabelsAndEscapeReturnsToTyping']")
+          if ($smoke.result -ne 'Skip') { throw 'Did not observe the desktop test skipped under the default runner options.' }
+      - name: Actual Windows opt-in smoke passes
+        shell: pwsh
+        run: dotnet run --project eng/build.csproj -- --target=DesktopSmoke --no-build=true
+      - name: Missing label text fails the smoke assertion
+        shell: pwsh
+        run: |
+          $renderer = (Resolve-Path 'src/Desknav.UI.Wpf/WpfOverlayRenderer.cs').Path
+          $source = [IO.File]::ReadAllText($renderer)
+          $mutated = $source.Replace('Text = target.Label.Value,', 'Text = string.Empty,')
+          if ($source -ceq $mutated) { throw 'Could not suppress label text.' }
+          Remove-Item artifacts/desktop-smoke/results.xml
+          try {
+            [IO.File]::WriteAllText($renderer, $mutated)
+            dotnet run --project eng/build.csproj -- --target=DesktopSmoke
+            if ($LASTEXITCODE -eq 0) { throw 'Smoke passed with missing label text.' }
+            $report = [xml](Get-Content artifacts/desktop-smoke/results.xml -Raw)
+            $failure = $report.SelectSingleNode('//test/failure/message')
+            if (!$failure -or $failure.InnerText -notmatch 'did not expose multiple on-screen target labels') {
+              throw "Smoke failed for the wrong reason: $($failure.InnerText)"
+            }
+          } finally {
+            [IO.File]::WriteAllText($renderer, $source)
+          }
+      - name: Publish test failure details
+        if: failure()
+        shell: pwsh
+        run: |
+          $path = 'artifacts/desktop-smoke/results.xml'
+          if (Test-Path $path) {
+            $report = [xml](Get-Content $path -Raw)
+            foreach ($failure in $report.SelectNodes('//test/failure/message')) {
+              $text = $failure.InnerText.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+              Write-Output "::error::$text"
+            }
+          }
