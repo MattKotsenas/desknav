@@ -64,7 +64,7 @@ def run(exe, work):
     with (work / "kanata.log").open("w", encoding="utf-8") as log:
         with subprocess.Popen(
             [exe, "--cfg", str(Path(__file__).with_suffix(".kbd")),
-             "--port", f"127.0.0.1:{port}", "--debug"],
+             "--port", f"127.0.0.1:{port}", "--nodelay", "--debug"],
             stdout=log, stderr=subprocess.STDOUT,
         ) as process:
             try:
