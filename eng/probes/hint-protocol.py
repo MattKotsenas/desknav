@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import subprocess
 import time
+import traceback
 
 
 def dial(port, process):
@@ -41,11 +42,14 @@ def token(*words):
 
 def until(reader, expected):
     seen = []
-    for _ in range(8):
-        frame = receive(reader)
-        seen.append(frame)
-        if frame == expected:
-            return seen
+    try:
+        for _ in range(8):
+            frame = receive(reader)
+            seen.append(frame)
+            if frame == expected:
+                return seen
+    except (OSError, ValueError) as error:
+        raise AssertionError(f"Waiting for {expected}, received {seen}") from error
     raise AssertionError(f"Expected {expected}, received {seen}")
 
 
@@ -60,7 +64,7 @@ def run(exe, work):
     with (work / "kanata.log").open("w", encoding="utf-8") as log:
         with subprocess.Popen(
             [exe, "--cfg", str(Path(__file__).with_suffix(".kbd")),
-             "--port", f"127.0.0.1:{port}"],
+             "--port", f"127.0.0.1:{port}", "--debug"],
             stdout=log, stderr=subprocess.STDOUT,
         ) as process:
             try:
@@ -105,6 +109,11 @@ if __name__ == "__main__":
     arguments.add_argument("kanata", type=Path)
     arguments.add_argument("output", type=Path)
     args = arguments.parse_args()
-    trace = run(args.kanata, args.output.parent)
+    try:
+        trace = run(args.kanata, args.output.parent)
+    except Exception:
+        message = traceback.format_exc().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title=Wire assertion::{message}")
+        raise
     args.output.write_text(json.dumps(trace, indent=2) + "\n", encoding="utf-8")
     print("::notice title=Kanata wire trace::" + json.dumps(trace, separators=(",", ":")))
