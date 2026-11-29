@@ -9,10 +9,20 @@ for implementation work.
 
 ## Values
 
-- **Immediacy:** Desktop navigation feels direct.
-- **Comprehensibility:** Each path is understandable in isolation.
-- **Predictability:** An action has one meaning and an explicit
-  outcome.
+- **Speed:** Hints appear quickly, and navigation responds without perceptible
+  delay. The desktop navigation stack should use near-zero CPU at idle,
+  including after a hint round ends.
+- **Predictability:** A command keeps the meaning it had when the user issued
+  it. Reusing a label in a new overlay must not give old input a new target.
+  An unrelated state change is not a reason to cancel a command. If Desknav
+  can no longer establish the command's meaning, report that outcome explicitly.
+- **Extensibility:** Adding, removing, or replacing a desktop tool or workflow
+  step should leave unrelated behavior intact. Add a new extension mechanism
+  when a concrete integration needs one.
+- **Akka.NET craft:** Desknav should be a useful example of Akka.NET
+  programming. Use actors where they clarify who owns state, what can run
+  concurrently, or how failures are handled. Keep logic in ordinary .NET code
+  when that makes the behavior easier to read and test.
 - **Recoverability:** Handled failures return control without guessing whether
   an external action occurred; unexpected owner failure stops the
   application.
