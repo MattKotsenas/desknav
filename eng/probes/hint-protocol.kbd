@@ -1,14 +1,14 @@
 (defsrc esc a)
 (deflayer base esc a)
-(deflayer hint-a @leave @pick-a)
-(deflayer hint-b @leave @pick-b)
+(deflayer hint-a $leave-action $pick-a-action)
+(deflayer hint-b $leave-action $pick-b-action)
 
-(defalias
-  leave (multi (push-msg escape) (layer-switch base))
-  pick-a (push-msg label hint-a a)
-  pick-b (push-msg label hint-b a))
+(defvar
+  leave-action (multi (push-msg escape) (layer-switch base))
+  pick-a-action (push-msg label hint-a a)
+  pick-b-action (push-msg label hint-b a))
 
 (defvirtualkeys
-  leave @leave
-  pick-a @pick-a
-  pick-b @pick-b)
+  leave $leave-action
+  pick-a $pick-a-action
+  pick-b $pick-b-action)
