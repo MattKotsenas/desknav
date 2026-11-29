@@ -256,8 +256,11 @@ if __name__ == "__main__":
         work = args.output.parent
         loss_config = work / "kanata-backpressure.kbd"
         original = Path(__file__).with_suffix(".kbd").read_text(encoding="utf-8")
-        loss_config.write_text(original + '\\n(defvirtualkeys fill (push-msg filler "' + "x" * 65536 + '"))\\n',
-                               encoding="utf-8")
+        payload = "x" * 65536
+        loss_config.write_text(
+            original + f'\n(defvirtualkeys fill (push-msg filler "{payload}"))\n',
+            encoding="utf-8",
+        )
         trace["backpressure_probe"] = run(
             args.kanata, work, lambda port, proc: capture_loss(port, proc, work / "kanata-loss.log"),
             "kanata-loss.log", config=loss_config, debug=False)

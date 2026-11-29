@@ -26,7 +26,9 @@ jobs:
           if ($kanata.Count -ne 1) { throw 'Expected exactly one stock Windows executable.' }
           python eng/probes/hint-protocol.py $kanata[0].FullName "$env:RUNNER_TEMP/hint-wire.json"
           if ($LASTEXITCODE -ne 0) {
-            $detail = (Get-Content "$env:RUNNER_TEMP/kanata.log" -Tail 15) -join ' | '
+            $log = Get-ChildItem "$env:RUNNER_TEMP/kanata*.log" |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            $detail = (Get-Content $log.FullName -Tail 15) -join ' | '
             $detail = $detail.Replace('%','%25')
             Write-Output "::error title=Kanata probe failed::$detail"
             exit 1
