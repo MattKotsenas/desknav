@@ -38,4 +38,4 @@ jobs:
           name: kanata-hint-probe
           path: |
             ${{ runner.temp }}/hint-wire.json
-            ${{ runner.temp }}/kanata.log
+            ${{ runner.temp }}/kanata*.log

@@ -9,6 +9,8 @@
   pick-b-action (push-msg label hint-b a))
 
 (defvirtualkeys
+  enter-a (layer-switch hint-a)
+  ready (push-msg ready)
   leave $leave-action
   pick-a $pick-a-action
   pick-b $pick-b-action)

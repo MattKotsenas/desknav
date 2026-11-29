@@ -57,18 +57,18 @@ def tap(driver, name):
     send(driver, {"ActOnFakeKey": {"name": name, "action": "Tap"}})
 
 
-def run(exe, work):
+def run(exe, work, observe, log_name):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
-    with (work / "kanata.log").open("w", encoding="utf-8") as log:
+    with (work / log_name).open("w", encoding="utf-8") as log:
         with subprocess.Popen(
             [exe, "--cfg", str(Path(__file__).with_suffix(".kbd")),
              "--port", f"127.0.0.1:{port}", "--nodelay", "--debug"],
             stdout=log, stderr=subprocess.STDOUT,
         ) as process:
             try:
-                return capture(port, process)
+                return observe(port, process)
             finally:
                 process.terminate()
 
@@ -104,13 +104,91 @@ def capture(port, process):
         return {"observed_after_reader_stall": replay, "late_arm": late_arm}
 
 
+def capture_ready(port, process):
+    with dial(port, process) as driver, driver.makefile("rb") as wire:
+        assert receive(wire) == layer("base")
+        # The probe treats each entry as a newly confirmed map. Both rounds reuse
+        # the same Kanata layer and label. Only the driver knows why it sent ready.
+        tap(driver, "enter-a")
+        trace = until(wire, layer("hint-a"))
+        tap(driver, "pick-a")
+        trace += until(wire, token("label", "hint-a", "a"))
+        tap(driver, "leave")
+        exit_frames = [receive(wire), receive(wire)]
+        assert layer("base") in exit_frames and token("escape") in exit_frames, exit_frames
+        trace += exit_frames
+        tap(driver, "enter-a")
+        trace += until(wire, layer("hint-a"))
+
+        for _ in range(2):
+            # First release the delayed request for A, then send B's request.
+            tap(driver, "ready")
+            assert (ready := receive(wire)) == token("ready"), ready
+            trace.append(ready)
+            tap(driver, "pick-a")
+            trace += until(wire, token("label", "hint-a", "a"))
+
+        send(driver, {"RequestCurrentLayerName": {}})
+        assert receive(wire) == {"CurrentLayerName": {"name": "hint-a"}}
+        return trace
+
+
+def replay_ready(trace, *, overwrite_pending):
+    """Minimal consumer experiment, not a proposed production state machine."""
+    current = None
+    pending = None
+    armed = None
+    next_round = 0
+    label_index = -1
+    accepted = []
+    requested = []
+    for frame in trace:
+        if frame == layer("hint-a"):
+            next_round += 1
+            current = next_round
+            if pending is None or overwrite_pending:
+                pending = current
+                requested.append(current)
+        elif frame in (layer("base"), token("escape")):
+            current = None
+            armed = None
+        elif frame == token("ready") and pending is not None:
+            if current == pending:
+                armed = current
+            pending = None
+            if current is not None and armed != current:
+                pending = current
+                requested.append(current)
+        elif frame == token("label", "hint-a", "a"):
+            label_index += 1
+            if current is not None and armed == current:
+                accepted.append(label_index)
+    return {"requested_rounds": requested, "accepted_label_indices": accepted}
+
+
+def evaluate_ready(trace):
+    optimistic = replay_ready(trace, overwrite_pending=True)
+    serialized = replay_ready(trace, overwrite_pending=False)
+    # Simulate a missing A notification. B's request is never sent in this case,
+    # so the successful trace's second notification cannot occur either.
+    without_ready = [frame for frame in trace if frame != token("ready")]
+    lost = replay_ready(without_ready, overwrite_pending=False)
+    assert optimistic["accepted_label_indices"] == [1, 2], optimistic
+    assert serialized == {"requested_rounds": [1, 2], "accepted_label_indices": [2]}, serialized
+    assert lost == {"requested_rounds": [1], "accepted_label_indices": []}, lost
+    return {"frames": trace, "overwrite_pending": optimistic,
+            "serialize": serialized, "lost_ready_replay": lost}
+
+
 if __name__ == "__main__":
     arguments = argparse.ArgumentParser()
     arguments.add_argument("kanata", type=Path)
     arguments.add_argument("output", type=Path)
     args = arguments.parse_args()
     try:
-        trace = run(args.kanata, args.output.parent)
+        trace = run(args.kanata, args.output.parent, capture, "kanata.log")
+        ready = run(args.kanata, args.output.parent, capture_ready, "kanata-ready.log")
+        trace["ready_probe"] = evaluate_ready(ready)
     except Exception:
         message = traceback.format_exc().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
         print(f"::error title=Wire assertion::{message}")
