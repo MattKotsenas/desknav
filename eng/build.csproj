@@ -1,4 +1,4 @@
-<Project Sdk="Cake.Sdk/6.2.0">
+<Project Sdk="Cake.Sdk/7.0.0">
   <PropertyGroup>
     <TargetFramework>$(DefaultTargetFramework)</TargetFramework>
     <RunWorkingDirectory>$(MSBuildProjectDirectory)/..</RunWorkingDirectory>

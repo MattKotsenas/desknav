@@ -36,3 +36,25 @@ dotnet run --project eng\build.csproj
 ```
 
 For documentation-only changes, inspect links and rendered Markdown.
+
+### Interactive Windows smoke tests
+
+Run these tests in an isolated, logged-in Windows session. They bring a
+fixture window to the foreground and send keystrokes to it. Close competing
+input tools and leave the session unlocked and undisturbed for the run.
+
+```powershell
+dotnet run --project eng/build.csproj -- --target=DesktopSmoke
+```
+
+Use `[DesktopFact]` in `Desknav.App.Tests` for tests that drive the desktop.
+This marks them explicit and puts them in the suite that Cake runs serially.
+Regular repository verification does not run these tests. Windows CI opts in
+after the standard suite and reuses its build.
+
+The overlay smoke launches the real app and WPF fixture. It replays scripted
+Kanata TCP frames and observes on-screen label elements through Windows UI
+Automation. It does not test the physical keyboard hook, pixel-perfect
+rendering, or production performance. Start with the failed assertion and
+process output. CI also annotates assertion failures from the xUnit report.
+Find that report and any fixture screenshots under `artifacts/desktop-smoke/`.
