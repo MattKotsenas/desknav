@@ -10,6 +10,17 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ContentRendered += HandleContentRendered;
+        if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_TAB") == "1")
+        {
+            PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Tab)
+                {
+                    Console.Out.WriteLine("received-tab");
+                    Console.Out.Flush();
+                }
+            };
+        }
     }
 
     private async void HandleContentRendered(object? sender, EventArgs e)

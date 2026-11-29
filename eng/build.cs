@@ -1,5 +1,6 @@
 const string installTarget = "Install-Kanata-Simulator";
 const string testTarget = "Test";
+const string desktopSmokeTarget = "DesktopSmoke";
 const string allTarget = "All";
 const string kanataV1_11_0Revision =
     "4e6bec4d52d044bd13cfa01cea4e02dc2d246c65";
@@ -64,6 +65,46 @@ Task(testTarget)
     {
         throw new InvalidOperationException(
             $"Tests failed with exit code {exitCode}.");
+    }
+});
+
+Task(desktopSmokeTarget)
+    .Does(() =>
+{
+    var resultsDirectory = MakeAbsolute(Directory("./artifacts/desktop-smoke"));
+    EnsureDirectoryExists(resultsDirectory);
+    var arguments = new ProcessArgumentBuilder()
+        .Append("test")
+        .Append("--project")
+        .AppendQuoted("tests/Desknav.App.Tests/Desknav.App.Tests.csproj")
+        .Append("--configuration")
+        .Append("Release");
+    if (Argument("no-build", false))
+    {
+        arguments.Append("--no-build");
+    }
+
+    var exitCode = StartProcess(
+        "dotnet",
+        new ProcessSettings
+        {
+            Arguments = arguments
+                .Append("--explicit").Append("only")
+                .Append("--filter-trait").AppendQuoted("Category=DesktopSmoke")
+                .Append("--parallel").Append("none")
+                .Append("--minimum-expected-tests").Append("1")
+                .Append("--results-directory").AppendQuoted(resultsDirectory.FullPath)
+                .Append("--report-xunit")
+                .Append("--report-xunit-filename").AppendQuoted("results.xml"),
+            EnvironmentVariables = new Dictionary<string, string>
+            {
+                ["DESKNAV_DESKTOP_SMOKE_ARTIFACTS"] = resultsDirectory.FullPath,
+            },
+        });
+
+    if (exitCode != 0)
+    {
+        throw new InvalidOperationException($"Desktop smoke tests failed with exit code {exitCode}.");
     }
 });
 
