@@ -22,7 +22,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $report = [xml](Get-Content "$env:RUNNER_TEMP/ordinary.xml" -Raw)
           $smoke = $report.SelectSingleNode("//test[@method='HintGestureShowsLabelsAndEscapeReturnsToTyping']")
-          if ($smoke.result -ne 'Skip') { throw 'Did not observe the desktop test skipped under the default runner options.' }
+          if (!$smoke -or $smoke.GetAttribute('result') -ne 'NotRun') {
+            Write-Output "::error::Expected the desktop test result NotRun; got '$($smoke.result)'."
+            exit 1
+          }
       - name: Actual Windows opt-in smoke passes
         shell: pwsh
         run: dotnet run --project eng/build.csproj -- --target=DesktopSmoke --no-build=true
@@ -41,7 +44,8 @@ jobs:
             $report = [xml](Get-Content artifacts/desktop-smoke/results.xml -Raw)
             $failure = $report.SelectSingleNode('//test/failure/message')
             if (!$failure -or $failure.InnerText -notmatch 'did not expose multiple on-screen target labels') {
-              throw "Smoke failed for the wrong reason: $($failure.InnerText)"
+              Write-Output "::error::Smoke failed for the wrong reason: $($failure.InnerText)"
+              exit 1
             }
           } finally {
             [IO.File]::WriteAllText($renderer, $source)
