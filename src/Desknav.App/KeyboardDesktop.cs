@@ -83,10 +83,10 @@ internal class KeyboardDesktop
         return Task.CompletedTask;
     }
 
-    internal void MovePointer(int x, int y) =>
+    internal virtual void MovePointer(int x, int y) =>
         SendMouse([Mouse(0x0001, x: x, y: y)], "move the pointer");
 
-    internal void ScrollPointer(PointerControl direction)
+    internal virtual void ScrollPointer(PointerControl direction)
     {
         var (flags, delta) = direction switch
         {
@@ -99,7 +99,7 @@ internal class KeyboardDesktop
         SendMouse([Mouse(flags, data: unchecked((uint)delta))], "scroll");
     }
 
-    internal void ClickPointer(bool right)
+    internal virtual void ClickPointer(bool right)
     {
         Input[] click = right ? [Mouse(0x0008), Mouse(0x0010)] : [Mouse(0x0002), Mouse(0x0004)];
         var sent = SendInput(2, click, Marshal.SizeOf<Input>());
@@ -112,7 +112,7 @@ internal class KeyboardDesktop
         }
     }
 
-    internal void PointAt(PhysicalPoint point)
+    internal virtual void PointAt(PhysicalPoint point)
     {
         if (!SetCursorPos(point.X, point.Y))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not move the pointer to the selected hint.");

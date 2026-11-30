@@ -1,16 +1,17 @@
-using System.Diagnostics;
+using System.ComponentModel;
 using System.Threading.Channels;
 
 using Desknav.ControlPlane;
 
+using Microsoft.Extensions.Logging;
+
 namespace Desknav.App;
 
 /// <summary>
-/// Runs only while a pointer control requests output. Held controls publish the
-/// latest intent, so delayed work cannot replay a movement that already ended.
-/// Clicks and the first wheel notch are discrete gestures and must not coalesce.
+/// Executes pointer gestures in order and samples only the latest held intent.
+/// Discrete gestures cannot coalesce; stopped movement must not be replayed.
 /// </summary>
-internal sealed class PointerOutput(KeyboardDesktop desktop)
+internal sealed class PointerOutput(KeyboardDesktop desktop, ILogger log, TimeProvider clock)
 {
     private const PointerControl Continuous = PointerControl.Movement | PointerControl.Wheel;
     private static readonly PointerControl[] WheelDirections =
@@ -20,60 +21,62 @@ internal sealed class PointerOutput(KeyboardDesktop desktop)
     private readonly Channel<KeyboardCommand?> _wake = Channel.CreateUnbounded<KeyboardCommand?>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
 
-    private Motion _motion = new(PointerControl.None, 0);
+    private PointerState _state = new(PointerControl.None, null);
 
-    // Called by the hook, which is the sole writer. Channel continuations run
-    // asynchronously; publishing never invokes a Windows effect on the hook.
+    // The hook is the sole writer. Publish an initial notch before making its
+    // hold visible; signal again after a state change in case the worker slept.
     internal void Publish(PointerControl held, KeyboardCommand? gesture)
     {
-        held &= Continuous | PointerControl.Slow | PointerControl.Fine;
-        var previous = _motion;
-        if (held != previous.Held)
-        {
-            var since = (previous.Held & PointerControl.Movement) != 0
-                ? previous.MoveSince
-                : Stopwatch.GetTimestamp();
-            Volatile.Write(ref _motion, new Motion(held, since));
-        }
-
-        if (gesture is not null || ((previous.Held & Continuous) == 0 && (held & Continuous) != 0))
+        if (gesture is not null)
             _wake.Writer.TryWrite(gesture);
+
+        held &= Continuous | PointerControl.Slow | PointerControl.Fine;
+        var previous = _state;
+        if (previous.Held == held)
+            return;
+
+        var movement = (held & PointerControl.Movement) != 0
+            ? previous.Movement ?? new Movement(clock.GetTimestamp())
+            : null;
+        Volatile.Write(ref _state, new PointerState(held, movement));
+        _wake.Writer.TryWrite(null);
     }
 
     internal async Task RunAsync(CancellationToken stoppingToken)
     {
-        var lastWheel = new long[WheelDirections.Length];
+        var lastWheel = new long?[WheelDirections.Length];
+        Movement? rejectedMovement = null;
         while (!stoppingToken.IsCancellationRequested)
         {
+            // Read before draining. A hold published after this snapshot
+            // cannot emit until the next iteration drains its initial notch.
+            var state = Volatile.Read(ref _state);
             while (!stoppingToken.IsCancellationRequested && _wake.Reader.TryRead(out var gesture))
             {
                 switch (gesture)
                 {
                     case KeyboardCommand.PointAtHint point:
-                        desktop.PointAt(point.Point);
+                        TrySend(() => desktop.PointAt(point.Point));
                         break;
                     case KeyboardCommand.Click click:
-                        desktop.ClickPointer(click.Right);
+                        TrySend(() => desktop.ClickPointer(click.Right));
                         break;
                     case KeyboardCommand.Scroll scroll:
-                        desktop.ScrollPointer(scroll.Direction);
-                        lastWheel[Array.IndexOf(WheelDirections, scroll.Direction)] = Stopwatch.GetTimestamp();
+                        var index = Array.IndexOf(WheelDirections, scroll.Direction);
+                        lastWheel[index] = SendWheel(scroll.Direction);
                         break;
                 }
             }
 
             stoppingToken.ThrowIfCancellationRequested();
-            var motion = Volatile.Read(ref _motion);
-            var held = motion.Held;
-            if ((held & Continuous) == 0)
-            {
-                await _wake.Reader.WaitToReadAsync(stoppingToken).ConfigureAwait(false);
+            if (!ReferenceEquals(state, Volatile.Read(ref _state)))
                 continue;
-            }
 
-            if ((held & PointerControl.Movement) != 0)
+            var held = state.Held;
+            var needsTick = false;
+            if (state.Movement is { } movement && movement != rejectedMovement)
             {
-                var age = Stopwatch.GetElapsedTime(motion.MoveSince).TotalMilliseconds;
+                var age = clock.GetElapsedTime(movement.Since).TotalMilliseconds;
                 var step = 1 + (int)Math.Min(11, 11 * age / 700);
                 if ((held & PointerControl.Slow) != 0)
                     step = Math.Max(1, (int)Math.Round(step * 0.4, MidpointRounding.AwayFromZero));
@@ -81,27 +84,60 @@ internal sealed class PointerOutput(KeyboardDesktop desktop)
                     step = Math.Max(1, (int)Math.Round(step * 0.1, MidpointRounding.AwayFromZero));
                 var x = Offset(held, PointerControl.Right, PointerControl.Left, step);
                 var y = Offset(held, PointerControl.Down, PointerControl.Up, step);
-                if ((x != 0 || y != 0) && ReferenceEquals(motion, Volatile.Read(ref _motion)))
-                    desktop.MovePointer(x, y);
+                if (x != 0 || y != 0)
+                {
+                    if (CanContinue(state) && !TrySend(() => desktop.MovePointer(x, y)))
+                        rejectedMovement = movement;
+                    needsTick = movement != rejectedMovement;
+                }
             }
 
             for (var i = 0; i < WheelDirections.Length; i++)
             {
                 var direction = WheelDirections[i];
-                if ((Volatile.Read(ref _motion).Held & direction) != 0
-                    && lastWheel[i] != 0 && Stopwatch.GetElapsedTime(lastWheel[i]) >= WheelInterval)
-                {
-                    desktop.ScrollPointer(direction);
-                    lastWheel[i] = Stopwatch.GetTimestamp();
-                }
+                if ((held & direction) == 0 || lastWheel[i] is not { } last)
+                    continue;
+                if (!CanContinue(state))
+                    break;
+                if (clock.GetElapsedTime(last) >= WheelInterval)
+                    lastWheel[i] = SendWheel(direction);
+                needsTick |= lastWheel[i].HasValue;
             }
 
-            await Task.Delay(MotionInterval, stoppingToken).ConfigureAwait(false);
+            if (needsTick && CanContinue(state))
+                await Task.Delay(MotionInterval, stoppingToken).ConfigureAwait(false);
+            else if (ReferenceEquals(state, Volatile.Read(ref _state)))
+                await _wake.Reader.WaitToReadAsync(stoppingToken).ConfigureAwait(false);
+        }
+
+        bool CanContinue(PointerState state) =>
+            !stoppingToken.IsCancellationRequested
+            && ReferenceEquals(state, Volatile.Read(ref _state));
+
+        long? SendWheel(PointerControl direction) =>
+            TrySend(() => desktop.ScrollPointer(direction)) ? clock.GetTimestamp() : null;
+    }
+
+    private bool TrySend(Action send)
+    {
+        try
+        {
+            send();
+            return true;
+        }
+        catch (Win32Exception error)
+        {
+            log.LogWarning(error, "Windows rejected a Desknav pointer effect.");
+            return false;
         }
     }
 
     private static int Offset(PointerControl held, PointerControl positive, PointerControl negative, int step) =>
         ((held & positive) != 0 ? step : 0) - ((held & negative) != 0 ? step : 0);
 
-    private sealed record Motion(PointerControl Held, long MoveSince);
+    private sealed record PointerState(PointerControl Held, Movement? Movement);
+    private sealed class Movement(long since)
+    {
+        public long Since { get; } = since;
+    }
 }

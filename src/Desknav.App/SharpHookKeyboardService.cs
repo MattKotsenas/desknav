@@ -2,6 +2,7 @@ using Akka.Actor;
 using Akka.Hosting;
 
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 using Desknav.ControlPlane;
 
@@ -14,7 +15,8 @@ internal sealed class SharpHookKeyboardService(
     IRequiredActor<RuntimeGuardian> runtime,
     RuntimeOutcome outcome,
     KeyboardDesktop desktop,
-    KeyboardHintPublication hints)
+    KeyboardHintPublication hints,
+    ILogger<SharpHookKeyboardService> log)
     : BackgroundService
 {
     private readonly TaskCompletionSource _ready =
@@ -26,7 +28,7 @@ internal sealed class SharpHookKeyboardService(
     {
         var recipient = runtime.ActorRef;
         var input = new KeyboardInput();
-        var pointer = new PointerOutput(desktop);
+        var pointer = new PointerOutput(desktop, log, TimeProvider.System);
         using var pointerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var pointerRun = pointer.RunAsync(pointerStop.Token);
         using var hook = new SimpleGlobalHook();

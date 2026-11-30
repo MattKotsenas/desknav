@@ -43,6 +43,7 @@ public sealed partial class DesktopOverlayTests
                 await Focus(terminalWindow);
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
                 Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token));
 
                 Tap(terminalWindow, KeyCode.VcX);
                 await ReadTyping(terminal);
@@ -50,7 +51,6 @@ public sealed partial class DesktopOverlayTests
                 desktop.FinishFocus.SetResult();
 
                 Tap(terminalWindow, KeyCode.VcCapsLock);
-                Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token)); // First Caps.
                 Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token));
 
                 await Focus(otherWindow);
@@ -109,6 +109,7 @@ public sealed partial class DesktopOverlayTests
                 System.Windows.Forms.Cursor.Position = center;
                 Assert.Equal(center, System.Windows.Forms.Cursor.Position);
                 Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace);
+                Assert.Equal(window, await desktop.EntryWindows.Reader.ReadAsync(token));
                 Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(KeyCode.VcL));
                 await ObserveAsync(() => System.Windows.Forms.Cursor.Position.X >= center.X + 5,
                     "Held L did not move the pointer while the Komorebi command was blocked.", token);
@@ -116,8 +117,10 @@ public sealed partial class DesktopOverlayTests
                 await AssertPointerStops();
 
                 System.Windows.Forms.Cursor.Position = center;
-                Tap(window, KeyCode.VcComma, KeyCode.VcSemicolon, KeyCode.VcQuote);
+                Tap(window, KeyCode.VcComma, KeyCode.VcU, KeyCode.VcO, KeyCode.VcSemicolon, KeyCode.VcQuote);
                 Assert.Equal("wheel:120", await terminal.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("horizontal-wheel:-120", await terminal.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("horizontal-wheel:120", await terminal.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("mouse-down:Left", await terminal.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("mouse-up:Left", await terminal.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("mouse-down:Right", await terminal.StandardOutput.ReadLineAsync(token));
