@@ -103,6 +103,7 @@ public sealed partial class DesktopOverlayTests
             var center = new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
             var original = System.Windows.Forms.Cursor.Position;
             using var simulator = EventSimulator.Create("Desknav pointer smoke");
+            KeyCode? heldKey = null;
 
             try
             {
@@ -111,9 +112,11 @@ public sealed partial class DesktopOverlayTests
                 Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace);
                 Assert.Equal(window, await desktop.EntryWindows.Reader.ReadAsync(token));
                 Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(KeyCode.VcL));
+                heldKey = KeyCode.VcL;
                 await ObserveAsync(() => System.Windows.Forms.Cursor.Position.X >= center.X + 5,
                     "Held L did not move the pointer while the Komorebi command was blocked.", token);
                 Assert.Equal(UioHookResult.Success, simulator.SimulateKeyRelease(KeyCode.VcL));
+                heldKey = null;
                 await AssertPointerStops();
 
                 System.Windows.Forms.Cursor.Position = center;
@@ -131,6 +134,7 @@ public sealed partial class DesktopOverlayTests
                 Assert.Equal("mouse-up:Right", await terminal.StandardOutput.ReadLineAsync(token));
 
                 Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(KeyCode.VcH));
+                heldKey = KeyCode.VcH;
                 await ObserveAsync(() => System.Windows.Forms.Cursor.Position.X <= center.X - 5,
                     "Held H did not move the pointer left.", token);
                 Tap(window, KeyCode.VcEscape, KeyCode.VcX);
@@ -140,8 +144,8 @@ public sealed partial class DesktopOverlayTests
             }
             finally
             {
-                simulator.SimulateKeyRelease(KeyCode.VcL);
-                simulator.SimulateKeyRelease(KeyCode.VcH);
+                if (heldKey is { } key)
+                    simulator.SimulateKeyRelease(key);
                 System.Windows.Forms.Cursor.Position = original;
             }
 
