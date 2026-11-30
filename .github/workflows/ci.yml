@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/keyboard-input-state-machine
 
 permissions:
   contents: read
@@ -39,8 +40,9 @@ jobs:
             $report = 'artifacts/desktop-smoke/results.xml'
             if (Test-Path $report) {
               $tests = [xml](Get-Content $report -Raw)
-              foreach ($message in $tests.SelectNodes('//test/failure/message')) {
-                $escaped = $message.InnerText.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              foreach ($test in $tests.SelectNodes('//test[failure]')) {
+                $details = "$($test.name): $($test.failure.message) $($test.failure.'stack-trace')"
+                $escaped = $details.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
                 Write-Output "::error::$escaped"
               }
             }
