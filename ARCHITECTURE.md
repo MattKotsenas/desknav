@@ -14,11 +14,11 @@ path is described separately under [Windows keyboard hook](#windows-keyboard-hoo
 
 On the opt-in path, one hook thread owns keyboard mode and the disposition of
 each held key. It commits pass or swallow and the next mode before returning
-to Windows. Komorebi calls, Terminal key emission, and pointer moves happen
+to Windows. Komorebi calls, app shortcut emission, and pointer moves happen
 afterward. There is no actor-to-hook reply to end a one-shot.
 
-The keyboard machine captures Terminal context at command entry. The output
-boundary checks the captured window again before emitting keys. This check
+The keyboard machine classifies the foreground app at command entry. The
+output boundary checks the captured window again before emitting keys. This check
 rejects known focus changes; it is not atomic with Windows input injection.
 
 In pointer mode, the hook publishes the latest held controls to a pointer

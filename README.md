@@ -45,9 +45,11 @@ dotnet run --project src\Desknav.App -- Keyboard:UseSharpHook=true
 This selects SharpHook instead of Kanata ingress. With `komorebic.exe` on
 PATH, use Caps for one-shot window commands or tap Caps twice for sticky
 window mode. The focus, move, stack, resize, and workspace bindings use the
-existing keys. In Windows Terminal, the psmux bindings send `Ctrl+B` followed
-by the selected key, if the original window is foreground and no modifier
-is held.
+existing keys. Desknav can send the existing key sequences for Windows
+Terminal (psmux), Edge, Teams, and CodeFlow if the original window is still
+foreground. It won't send a sequence that requires its own modifiers while
+you're holding a modifier. Actions handled by the old bridge, such as Teams
+hang-up and window reacquisition, are not yet available.
 
 `Caps → Space` enters pointer mode. Hold `h`, `j`, `k`, or `l` to move; hold
 `d` or `s` to slow down. Use comma and `m` to scroll up and down, and `u`
@@ -57,8 +59,7 @@ dismisses the overlay without clicking. Escape or Caps leaves pointer mode.
 
 Press Escape to leave capture, then Ctrl+C in the launching console to stop
 Desknav. If the hook is unresponsive, end Desknav in Task Manager. Grid
-hints and some app shortcuts are not yet available. The Kanata-backed overlay
-remains the default.
+hints are not yet available. The Kanata-backed overlay remains the default.
 
 ## Inspect UI Automation targets
 

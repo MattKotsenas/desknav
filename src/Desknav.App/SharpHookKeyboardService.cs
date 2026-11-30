@@ -28,6 +28,7 @@ internal sealed class SharpHookKeyboardService(
     {
         var recipient = runtime.ActorRef;
         var input = new KeyboardInput();
+        var readForeground = desktop.ReadForeground;
         var pointer = new PointerOutput(desktop, log, TimeProvider.System);
         using var pointerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var pointerRun = pointer.RunAsync(pointerStop.Token);
@@ -87,13 +88,10 @@ internal sealed class SharpHookKeyboardService(
             var identity = args.Data.KeyCode == KeyCode.VcUndefined
                 ? 0x10000 + args.Data.RawCode
                 : (int)args.Data.KeyCode;
-            var foreground = down && key == KeyboardKey.CapsLock
-                ? desktop.ReadForeground()
-                : default;
             var label = args.Data.RawCode is >= 'A' and <= 'Z'
                 ? (char)(args.Data.RawCode + ('a' - 'A'))
                 : default;
-            var decision = input.Handle(key, down, foreground, identity, label, hints.Read());
+            var decision = input.Handle(key, down, readForeground, identity, label, hints.Read());
             args.SuppressEvent = decision.Swallow;
             var gesture = decision.Command is KeyboardCommand.Click or KeyboardCommand.Scroll or KeyboardCommand.PointAtHint
                 ? decision.Command

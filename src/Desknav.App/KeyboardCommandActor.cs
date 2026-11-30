@@ -14,8 +14,17 @@ internal sealed class KeyboardCommandActor : ReceiveActor
         {
             try
             {
-                await KeyboardCommandDispatch.Run(
-                    command, desktop.ForegroundHandle, desktop.RunKomorebi, desktop.SendTerminalPrefix);
+                switch (command)
+                {
+                    case KeyboardCommand.Komorebi komorebi:
+                        await desktop.RunKomorebi(komorebi);
+                        break;
+                    case KeyboardCommand.AppShortcut shortcut:
+                        desktop.SendShortcut(shortcut);
+                        break;
+                    default:
+                        throw new ArgumentOutOfRangeException(nameof(command));
+                }
             }
             catch (Exception error)
             {

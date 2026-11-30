@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Desknav.ControlPlane;
 
 internal enum KeyboardKey
@@ -7,6 +9,8 @@ internal enum KeyboardKey
     CapsLock = 0x14,
     Escape = 0x1B,
     Space = 0x20,
+    PageUp = 0x21,
+    PageDown = 0x22,
     Left = 0x25,
     Up = 0x26,
     Right = 0x27,
@@ -18,6 +22,7 @@ internal enum KeyboardKey
     Q = 'Q', R = 'R', S = 'S', T = 'T', U = 'U', V = 'V', W = 'W', X = 'X', Y = 'Y', Z = 'Z',
     LeftWin = 0x5B,
     RightWin = 0x5C,
+    F5 = 0x74, F7 = 0x76, F8 = 0x77, F11 = 0x7A, F12 = 0x7B,
     LeftShift = 0xA0,
     RightShift = 0xA1,
     LeftControl = 0xA2,
@@ -34,7 +39,14 @@ internal enum KeyboardKey
     Apostrophe = 0xDE,
 }
 
-internal readonly record struct ForegroundWindow(nint Handle, bool IsTerminal);
+internal enum DesktopApp { Other, Terminal, Edge, Teams, CodeFlow }
+
+[Flags]
+internal enum ShortcutModifiers { None = 0, Control = 1, Alt = 2, Shift = 4 }
+
+internal readonly record struct ShortcutChord(KeyboardKey Key, ShortcutModifiers Modifiers = ShortcutModifiers.None);
+
+internal readonly record struct ForegroundWindow(nint Handle, DesktopApp App);
 
 internal readonly record struct KeyboardDecision(bool Swallow, KeyboardCommand? Command = null);
 
@@ -55,7 +67,7 @@ internal abstract record KeyboardCommand
     internal sealed record Scroll(PointerControl Direction) : KeyboardCommand;
     internal sealed record Click(bool Right) : KeyboardCommand;
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
-    internal sealed record TerminalPrefix(nint Window, KeyboardKey Key) : KeyboardCommand;
+    internal sealed record AppShortcut(nint Window, ShortcutChord First, params ImmutableArray<ShortcutChord> Remaining) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
     internal sealed record CloseHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
     internal sealed record PointAtHint(TargetDiscoveryRequestId RequestId, PhysicalPoint Point) : KeyboardCommand;
@@ -78,7 +90,7 @@ internal sealed class KeyboardInput
     public KeyboardDecision Handle(
         KeyboardKey key,
         bool down,
-        ForegroundWindow foreground = default,
+        Func<ForegroundWindow>? readForeground = null,
         int? physicalKey = null,
         char label = default,
         TargetMap? confirmedHints = null)
@@ -106,20 +118,20 @@ internal sealed class KeyboardInput
         if (_held.TryGetValue(identity, out var alreadyHeld))
             return new KeyboardDecision(alreadyHeld.Swallow);
 
-        var decision = Press(key, identity, foreground, label, confirmedHints);
+        var decision = Press(key, identity, readForeground, label, confirmedHints);
         _held.Add(identity, (key, decision.Swallow));
         return decision;
     }
 
     private KeyboardDecision Press(
-        KeyboardKey key, int identity, ForegroundWindow foreground, char label, TargetMap? confirmedHints)
+        KeyboardKey key, int identity, Func<ForegroundWindow>? readForeground, char label, TargetMap? confirmedHints)
     {
         if (_mode == Mode.Typing)
         {
             if (key != KeyboardKey.CapsLock)
                 return default;
 
-            _entryWindow = foreground;
+            _entryWindow = readForeground?.Invoke() ?? default;
             _mode = Mode.Window;
             return new KeyboardDecision(true);
         }
@@ -179,11 +191,8 @@ internal sealed class KeyboardInput
         if (KomorebiBinding(key) is { } command)
             return CompleteWindowCommand(command);
 
-        if (_mode == Mode.Window && IsTerminalPrefixKey(key)
-            && _entryWindow is { IsTerminal: true, Handle: not 0 })
-        {
-            return CompleteWindowCommand(new KeyboardCommand.TerminalPrefix(_entryWindow.Handle, key));
-        }
+        if (_mode == Mode.Window && AppShortcuts.Find(_entryWindow, key) is { } shortcut)
+            return CompleteWindowCommand(shortcut);
 
         return new KeyboardDecision(true);
     }
@@ -301,15 +310,6 @@ internal sealed class KeyboardInput
             _ => null,
         };
     }
-
-    private static bool IsTerminalPrefixKey(KeyboardKey key) => key is
-        >= KeyboardKey.Zero and <= KeyboardKey.Nine
-        or KeyboardKey.B or KeyboardKey.C or KeyboardKey.G or KeyboardKey.H or KeyboardKey.I
-        or KeyboardKey.J or KeyboardKey.K or KeyboardKey.L or KeyboardKey.M or KeyboardKey.N
-        or KeyboardKey.O or KeyboardKey.P or KeyboardKey.Q or KeyboardKey.R or KeyboardKey.T
-        or KeyboardKey.U or KeyboardKey.V or KeyboardKey.X or KeyboardKey.Y or KeyboardKey.Z
-        or KeyboardKey.Semicolon or KeyboardKey.Comma or KeyboardKey.Minus or KeyboardKey.Period
-        or KeyboardKey.OpenBracket or KeyboardKey.Backslash or KeyboardKey.CloseBracket or KeyboardKey.Apostrophe;
 
     private static bool IsModifier(KeyboardKey key) => key is
         KeyboardKey.LeftShift or KeyboardKey.RightShift or KeyboardKey.LeftControl or KeyboardKey.RightControl

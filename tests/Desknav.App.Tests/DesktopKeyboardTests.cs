@@ -30,6 +30,7 @@ public sealed partial class DesktopOverlayTests
             var terminalWindow = await ReadFixtureWindow(terminal);
             var otherWindow = await ReadFixtureWindow(other);
             desktop.TerminalWindow = terminalWindow;
+            desktop.TeamsWindow = otherWindow;
 
             using var host = DesknavRuntime
                 .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
@@ -58,12 +59,10 @@ public sealed partial class DesktopOverlayTests
                 await ReadTyping(other);
                 Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
                 Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Tap(otherWindow, KeyCode.VcX);
+                await ReadTyping(other);
 
                 await Focus(terminalWindow);
-                Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcL, KeyCode.VcX);
-                Assert.Equal("terminal-L", await desktop.Effects.Reader.ReadAsync(token));
-                await ReadTyping(terminal);
-
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcEscape, KeyCode.VcX);
                 await ReadTyping(terminal);
                 Assert.False(desktop.Effects.Reader.TryRead(out _));
@@ -75,6 +74,9 @@ public sealed partial class DesktopOverlayTests
                 Assert.Equal("focus-down", await desktop.Effects.Reader.ReadAsync(token));
                 Assert.Equal("move-up", await desktop.Effects.Reader.ReadAsync(token));
                 await ReadTyping(other);
+
+                Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcC);
+                await ReadKeys(other, "down:LeftCtrl", "down:LeftShift", "down:O", "up:O", "up:LeftShift", "up:LeftCtrl");
                 await Focus(terminalWindow);
             }
             finally
@@ -88,6 +90,36 @@ public sealed partial class DesktopOverlayTests
             Assert.Equal("down:F", await terminal.StandardOutput.ReadLineAsync(token));
             Assert.Equal("up:F", await terminal.StandardOutput.ReadLineAsync(token));
             await ReadTyping(terminal);
+
+            var native = new KeyboardDesktop();
+            Assert.Equal(new ForegroundWindow(terminalWindow, DesktopApp.Other), native.ReadForeground());
+
+            // Output uses the same L as the trigger, so verify native Terminal
+            // emission with the test hook detached. Only the test hook captures
+            // injected input; a live hook ignores it.
+            native.SendShortcut(new KeyboardCommand.AppShortcut(terminalWindow,
+                new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(KeyboardKey.L)));
+            await ReadKeys(terminal, "down:LeftCtrl", "down:B", "up:B", "up:LeftCtrl", "down:L", "up:L");
+
+            // A shortcut to a non-foreground fixture must emit nothing.
+            native.SendShortcut(new KeyboardCommand.AppShortcut(otherWindow, new(KeyboardKey.F8)));
+            Tap(terminalWindow, KeyCode.VcX);
+            await ReadTyping(terminal);
+
+            using var simulator = EventSimulator.Create("Desknav modifier smoke");
+            Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(KeyCode.VcLeftShift));
+            try
+            {
+                await ReadKeys(terminal, "down:LeftShift");
+                // Plain CodeFlow function keys retain the physical modifier.
+                native.SendShortcut(new KeyboardCommand.AppShortcut(terminalWindow, new(KeyboardKey.F8)));
+                await ReadKeys(terminal, "down:F8", "up:F8");
+            }
+            finally
+            {
+                simulator.SimulateKeyRelease(KeyCode.VcLeftShift);
+            }
+            await ReadKeys(terminal, "up:LeftShift");
         }
         finally
         {
@@ -184,10 +216,12 @@ public sealed partial class DesktopOverlayTests
                 token);
         }
 
-        async Task ReadTyping(Process fixture)
+        Task ReadTyping(Process fixture) => ReadKeys(fixture, "down:X", "up:X");
+
+        async Task ReadKeys(Process fixture, params string[] keys)
         {
-            Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
-            Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+            foreach (var key in keys)
+                Assert.Equal(key, await fixture.StandardOutput.ReadLineAsync(token));
         }
     }
 
@@ -298,6 +332,7 @@ public sealed partial class DesktopOverlayTests
     private sealed class RecordingKeyboardDesktop : KeyboardDesktop
     {
         internal nint TerminalWindow { get; set; }
+        internal nint TeamsWindow { get; set; }
         internal Channel<string> Effects { get; } = Channel.CreateUnbounded<string>();
         internal Channel<nint> EntryWindows { get; } = Channel.CreateUnbounded<nint>();
         internal TaskCompletionSource FinishFocus { get; } =
@@ -305,10 +340,12 @@ public sealed partial class DesktopOverlayTests
 
         internal override bool AcceptSimulatedInput => true;
 
-        internal override bool IsTerminalWindow(nint window)
+        internal override DesktopApp ClassifyWindow(nint window)
         {
             EntryWindows.Writer.TryWrite(window);
-            return window == TerminalWindow;
+            return window == TerminalWindow ? DesktopApp.Terminal
+                : window == TeamsWindow ? DesktopApp.Teams
+                : DesktopApp.Other;
         }
 
         internal override Task RunKomorebi(KeyboardCommand.Komorebi command)
@@ -317,10 +354,5 @@ public sealed partial class DesktopOverlayTests
             return FinishFocus.Task;
         }
 
-        internal override Task SendTerminalPrefix(KeyboardKey key)
-        {
-            Effects.Writer.TryWrite($"terminal-{key}");
-            return Task.CompletedTask;
-        }
     }
 }
