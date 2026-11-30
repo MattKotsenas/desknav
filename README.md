@@ -45,9 +45,11 @@ dotnet run --project src\Desknav.App -- Keyboard:UseSharpHook=true
 This selects SharpHook instead of Kanata ingress. It currently supports
 `Caps → f → h` (focus left, with `komorebic.exe` on PATH) and
 `Caps → l` in Windows Terminal (send `Ctrl+B`, then `l`, if the original
-window is still foreground and no modifier is held). Escape returns to typing;
-Ctrl+C stops Desknav. This path does not yet support hints, sticky shortcuts,
-or held pointer movement. The Kanata-backed overlay remains the default.
+window is still foreground and no modifier is held). `Caps → Space → f` opens
+hints; typing a label moves the pointer and dismisses the overlay without
+clicking. Escape returns to typing; Ctrl+C stops Desknav. This path does not
+yet support sticky shortcuts or held pointer movement. The Kanata-backed
+overlay remains the default.
 
 ## Inspect UI Automation targets
 

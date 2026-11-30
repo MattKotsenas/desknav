@@ -36,6 +36,7 @@ internal static class DesknavRuntime
                     if (useSharpHook)
                     {
                         services.AddSingleton<KeyboardDesktop>();
+                        services.AddSingleton<KeyboardHintPublication>();
                         services.AddSingleton<SharpHookKeyboardService>();
                     }
                     else

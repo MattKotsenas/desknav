@@ -78,6 +78,16 @@ internal class KeyboardDesktop
         return Task.CompletedTask;
     }
 
+    internal void PointAt(PhysicalPoint point)
+    {
+        if (!SetCursorPos(point.X, point.Y))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not move the pointer to the selected hint.");
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
     private static Input Keyboard(ushort key, bool up = false) => new()
     {
         Type = 1,

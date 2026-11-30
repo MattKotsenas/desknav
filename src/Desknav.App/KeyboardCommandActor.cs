@@ -14,8 +14,11 @@ internal sealed class KeyboardCommandActor : ReceiveActor
         {
             try
             {
-                await KeyboardCommandDispatch.Run(
-                    command, desktop.ForegroundHandle, desktop.FocusLeft, desktop.SendTerminalPrefix);
+                if (command is KeyboardCommand.PointAtHint point)
+                    desktop.PointAt(point.Point);
+                else
+                    await KeyboardCommandDispatch.Run(
+                        command, desktop.ForegroundHandle, desktop.FocusLeft, desktop.SendTerminalPrefix);
             }
             catch (Exception error)
             {
