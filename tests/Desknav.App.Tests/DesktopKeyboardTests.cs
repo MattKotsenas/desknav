@@ -154,7 +154,15 @@ public sealed partial class DesktopOverlayTests
                     () => VisibleText(Environment.ProcessId, fixtureBounds), token);
                 Assert.Empty(labelsBeforeOpening);
                 Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcF);
-                await ObserveAsync(() => publication.Read() is not null, "No confirmed target map was published.", token);
+                await ObserveAsync(
+                    () =>
+                    {
+                        if (host.Services.GetRequiredService<RuntimeOutcome>().Failure is { } failure)
+                            throw new InvalidOperationException("Desknav failed before confirming the hint map.", failure);
+                        return publication.Read() is not null;
+                    },
+                    "No confirmed target map was published.",
+                    token);
                 var map = Assert.IsType<TargetMap>(publication.Read());
                 var label = map.Targets.First();
                 var shown = await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token);

@@ -7,7 +7,7 @@ public sealed class NavigationCoordinator : ReceiveActor
     private readonly IActorRef _targetDiscovery;
     private readonly IActorRef _inputObserver;
     private readonly IActorRef _overlayOwner;
-    private readonly KeyboardHintPublication? _keyboardHints;
+    private readonly Action<TargetMap?>? _publishKeyboardHints;
     private NavigationWorkflowState _state =
         NavigationWorkflowState.Initial;
 
@@ -19,13 +19,13 @@ public sealed class NavigationCoordinator : ReceiveActor
     {
     }
 
-    internal NavigationCoordinator(
+    public NavigationCoordinator(
         Props targetDiscoveryProps,
         IActorRef inputObserver,
         IActorRef overlayOwner,
-        KeyboardHintPublication? keyboardHints)
+        Action<TargetMap?>? publishKeyboardHints)
     {
-        _keyboardHints = keyboardHints;
+        _publishKeyboardHints = publishKeyboardHints;
         _targetDiscovery = Context.ActorOf(
             targetDiscoveryProps,
             "target-discovery");
@@ -38,7 +38,7 @@ public sealed class NavigationCoordinator : ReceiveActor
         Receive<GestureObserved>(Handle);
         Receive<TargetDiscoveryCompleted>(Handle);
         Receive<TargetPresentationApplied>(Handle);
-        if (keyboardHints is not null)
+        if (publishKeyboardHints is not null)
         {
             Receive<KeyboardCommand.OpenHints>(command =>
                 Apply(NavigationWorkflow.OpenKeyboardHints(_state, command.RequestId)));
@@ -106,7 +106,7 @@ public sealed class NavigationCoordinator : ReceiveActor
 
     private void Handle(TargetPresentationApplied applied)
     {
-        var confirmingKeyboardMap = _keyboardHints is not null
+        var confirmingKeyboardMap = _publishKeyboardHints is not null
             && _state.Presentation is PresentationLifecycle.Applying
             {
                 Presentation: TargetPresentation.Visible,
@@ -121,7 +121,7 @@ public sealed class NavigationCoordinator : ReceiveActor
                 Presentation: TargetPresentation.Visible visible,
             })
         {
-            _keyboardHints!.Publish(visible.Map);
+            _publishKeyboardHints!(visible.Map);
         }
     }
 
@@ -154,7 +154,7 @@ public sealed class NavigationCoordinator : ReceiveActor
                         new DiscoverTargets(request.RequestId));
                     break;
                 case NavigationEffect.ApplyTargetPresentation apply:
-                    _keyboardHints?.Publish(null);
+                    _publishKeyboardHints?.Invoke(null);
                     _overlayOwner.Tell(
                         new ApplyTargetPresentation(
                             apply.Revision,

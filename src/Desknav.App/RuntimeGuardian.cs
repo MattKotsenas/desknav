@@ -39,8 +39,8 @@ internal sealed class RuntimeGuardian : ReceiveActor
         var coordinator = Context.ActorOf(
             keyboardHints is null
                 ? NavigationCoordinator.CreateProps(discovery, ActorRefs.Nobody, overlay)
-                : Props.Create(
-                    () => new NavigationCoordinator(discovery, ActorRefs.Nobody, overlay, keyboardHints)),
+                : Props.Create(() => new NavigationCoordinator(
+                    discovery, ActorRefs.Nobody, overlay, keyboardHints.Publish)),
             "coordinator");
         Context.Watch(overlay);
         Context.Watch(coordinator);

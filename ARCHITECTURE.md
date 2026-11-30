@@ -7,6 +7,27 @@ and test without loading the whole desktop stack into memory.
 This document defines the durable system shape. See [BACKLOG.md](BACKLOG.md)
 for implementation work.
 
+The Kanata path described below is still the default. The opt-in SharpHook
+path is described separately under [Windows keyboard hook](#windows-keyboard-hook).
+
+## Windows keyboard hook
+
+On the opt-in path, one hook thread owns keyboard mode and the disposition of
+each held key. It commits pass or swallow and the next mode before returning
+to Windows. Komorebi calls, Terminal key emission, and pointer moves happen
+afterward. There is no actor-to-hook reply to end a one-shot.
+
+The keyboard machine captures Terminal context at command entry. The output
+boundary checks the captured window again before emitting keys. This check
+rejects known focus changes; it is not atomic with Windows input injection.
+
+For hints, the hook starts a round with a request ID. The navigation
+coordinator publishes an immutable map only after the overlay acknowledges it.
+The hook accepts labels only against a map with the active request ID, and
+returns to typing when it accepts a point command. The runtime then moves
+the pointer and dismisses the overlay. Escape returns to typing immediately
+and requests cancellation separately. Neither path clicks.
+
 ## Values
 
 - **Speed:** Hints appear quickly, and navigation responds without perceptible
@@ -102,7 +123,7 @@ Desknav does not prescribe or duplicate the consumer's deployment lifecycle.
 
 ### Kanata
 
-Kanata is the only keyboard hook. It owns keyboard layers, continuous pointer
+On the default path, Kanata is the only keyboard hook. It owns layers, continuous pointer
 movement, wheel input, physical button taps, and physical gesture timing.
 No other Desknav component acquires raw physical input or polls key, button, or
 device state. The control plane accepts physical-gesture ingress only through

@@ -8,6 +8,49 @@ namespace Desknav.ControlPlane.Tests;
 public sealed class NavigationCoordinatorRoutingTests
 {
     [Fact]
+    public async Task KeyboardMapIsPublishedOnlyAfterTheMatchingOverlayAcknowledgment()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var system = ActorSystem.Create($"keyboard-presentation-{Guid.NewGuid():N}");
+        var discovery = RecordingActor.CreateChannel(2);
+        var presentations = RecordingActor.CreateChannel(2);
+        var publication = new KeyboardHintPublication();
+        var discoveryProps = RecordingActor.CreateProps(discovery.Writer);
+        var overlay = system.ActorOf(RecordingActor.CreateProps(presentations.Writer));
+        var coordinator = system.ActorOf(Props.Create(() =>
+            new NavigationCoordinator(discoveryProps, ActorRefs.Nobody, overlay, publication.Publish)));
+
+        try
+        {
+            var request = TargetDiscoveryRequestId.New();
+            coordinator.Tell(new KeyboardCommand.OpenHints(request));
+            Assert.Equal(new DiscoverTargets(request), await discovery.Reader.ReadAsync(timeout.Token));
+
+            coordinator.Tell(new TargetDiscoveryCompleted(request, new TargetDiscoveryResult.Succeeded([Target()])));
+            var visible = Assert.IsType<ApplyTargetPresentation>(await presentations.Reader.ReadAsync(timeout.Token));
+            Assert.Null(publication.Read());
+
+            coordinator.Tell(new TargetPresentationApplied(visible.Revision.Increment()));
+            await ActorTestHelpers.FlushAsync(coordinator, timeout.Token);
+            Assert.Null(publication.Read());
+
+            coordinator.Tell(new TargetPresentationApplied(visible.Revision));
+            await ActorTestHelpers.FlushAsync(coordinator, timeout.Token);
+            Assert.Same(Assert.IsType<TargetPresentation.Visible>(visible.Presentation).Map, publication.Read());
+
+            coordinator.Tell(new KeyboardCommand.CloseHints(request));
+            var hidden = Assert.IsType<ApplyTargetPresentation>(await presentations.Reader.ReadAsync(timeout.Token));
+            Assert.IsType<TargetPresentation.Hidden>(hidden.Presentation);
+            Assert.Null(publication.Read());
+        }
+        finally
+        {
+            await system.Terminate();
+        }
+    }
+
+
+    [Fact]
     public async Task RoutesPresentationRevisionsAndDiscoveryFailure()
     {
         using var timeout =
