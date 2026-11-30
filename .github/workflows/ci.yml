@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/keyboard-input-state-machine
 
 permissions:
   contents: read
