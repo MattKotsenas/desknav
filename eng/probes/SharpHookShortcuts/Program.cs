@@ -116,6 +116,53 @@ internal static class Program
                 throw new InvalidOperationException("Keyboard hook exited during startup.");
             }
 
+            SetForegroundWindow(left.Handle);
+            await WaitFor(() => GetForegroundWindow() == left.Handle, "Could not foreground the fixture.");
+            Volatile.Write(ref terminalContext, true);
+            Tap(left, Keys.CapsLock, Keys.H);
+            await Expect("terminal-prefix");
+            Send(left, (Keys.LControlKey, false), (Keys.B, false), (Keys.B, true),
+                (Keys.LControlKey, true), (Keys.H, false), (Keys.H, true));
+            await ExpectKeys(left,
+                (0x100, Keys.ControlKey), (0x100, Keys.B), (0x101, Keys.B),
+                (0x101, Keys.ControlKey), (0x100, Keys.H), (0x101, Keys.H),
+                (0x100, Keys.A), (0x101, Keys.A));
+            if (Commands.Reader.TryRead(out var unexpected))
+                throw new InvalidOperationException($"Injected prefix re-entered the matcher: {unexpected}");
+            Volatile.Write(ref terminalContext, false);
+            Report("Caps → h delivered exactly Ctrl+B then H to a terminal stand-in, without re-entry.");
+
+            var start = left.PointToScreen(new Point(50, 70));
+            var target = left.PointToScreen(new Point(150, 130));
+            Cursor.Position = start;
+            Tap(left, Keys.CapsLock, Keys.Space, Keys.F);
+            var first = await Expect("open-hints");
+            Tap(left, Keys.A); // Deliberately before any label is published.
+            await WaitForOrdinaryKey(left);
+            if (Commands.Reader.TryRead(out var early) || Cursor.Position != start)
+                throw new InvalidOperationException($"Input selected before confirmation: {early}");
+
+            Publish(first.Round, target + new Size(20, 20));
+            // Don't let the UI retire the old map before the hook receives the next round.
+            Tap(left, Keys.Escape, Keys.CapsLock, Keys.Space, Keys.F, Keys.A);
+            await Expect("dismiss-hints");
+            var second = await Expect("open-hints");
+            await WaitForOrdinaryKey(left);
+            if (Commands.Reader.TryRead(out var stale) || Cursor.Position != start)
+                throw new InvalidOperationException($"The new round accepted input against the old map: {stale}");
+            Clear();
+            Publish(second.Round, target);
+            Tap(left, Keys.A);
+            var point = await Expect("point");
+            if (point.Round != second.Round || point.Target != target || Cursor.Position != start)
+                throw new InvalidOperationException("The selection did not carry its published target.");
+            Cursor.Position = point.Target;
+            Clear();
+            await ExpectKeys(left, (0x100, Keys.A), (0x101, Keys.A));
+            if (Cursor.Position != target || hints.Visible || GetForegroundWindow() != left.Handle)
+                throw new InvalidOperationException("The point-only round did not land, close, and retain foreground.");
+            Report("The hint fixture rejected A before publication and after Escape/reopen with the old map still published; a confirmed A moved without clicking or stealing focus.");
+
             // First verify Komorebi can manage and navigate the two fixture windows.
             using var wm = Process.Start(new ProcessStartInfo
             {
@@ -128,60 +175,27 @@ internal static class Program
             {
                 AllowSetForegroundWindow(wm.Id);
                 await WaitForKomorebi();
-                await NavTo(left, "left", right);
-                await NavTo(right, "right", left);
+                foreach (var fixture in new[] { left, right })
+                {
+                    SetForegroundWindow(fixture.Handle);
+                    await WaitFor(() => GetForegroundWindow() == fixture.Handle, $"Could not focus {fixture.Text}.");
+                    await RunKomorebic(komorebic, "manage");
+                }
+                await RunKomorebic(komorebic, "retile");
+                // Komorebi owns tile placement; use the actual horizontal order.
+                await WaitFor(() => left.Bounds != new Rectangle(100, 100, 300, 225) &&
+                    right.Bounds != new Rectangle(650, 100, 300, 225), "Komorebi did not tile both fixtures.");
+                var (leftTile, rightTile) = left.Left < right.Left ? (left, right) : (right, left);
+                await NavTo(leftTile, "left", rightTile);
+                await NavTo(rightTile, "right", leftTile);
 
-                Tap(right, Keys.CapsLock, Keys.F, Keys.H);
+                Tap(rightTile, Keys.CapsLock, Keys.F, Keys.H);
                 await Expect("focus-left");
                 await RunKomorebic(komorebic, "focus", "left");
-                await WaitFor(() => GetForegroundWindow() == left.Handle, "The shortcut did not focus the left window.");
-                await ExpectKeys(left, (0x100, Keys.A), (0x101, Keys.A));
+                await WaitFor(() => GetForegroundWindow() == leftTile.Handle, "The shortcut did not focus the left window.");
+                await ExpectKeys(leftTile, (0x100, Keys.A), (0x101, Keys.A));
                 Report("Caps → f → h focused the other window via komorebic; only the typing sentinel reached it.");
 
-                Volatile.Write(ref terminalContext, true);
-                Tap(left, Keys.CapsLock, Keys.H);
-                await Expect("terminal-prefix");
-                Send(left, (Keys.LControlKey, false), (Keys.B, false), (Keys.B, true),
-                    (Keys.LControlKey, true), (Keys.H, false), (Keys.H, true));
-                await ExpectKeys(left,
-                    (0x100, Keys.ControlKey), (0x100, Keys.B), (0x101, Keys.B),
-                    (0x101, Keys.ControlKey), (0x100, Keys.H), (0x101, Keys.H),
-                    (0x100, Keys.A), (0x101, Keys.A));
-                if (Commands.Reader.TryRead(out var unexpected))
-                    throw new InvalidOperationException($"Injected prefix re-entered the matcher: {unexpected}");
-                Volatile.Write(ref terminalContext, false);
-                Report("Caps → h delivered exactly Ctrl+B then H to a terminal stand-in, without re-entry.");
-
-                var start = left.PointToScreen(new Point(50, 70));
-                var target = left.PointToScreen(new Point(150, 130));
-                Cursor.Position = start;
-                Tap(left, Keys.CapsLock, Keys.Space, Keys.F);
-                var first = await Expect("open-hints");
-                Tap(left, Keys.A); // Deliberately before any label is published.
-                await WaitForOrdinaryKey(left);
-                if (Commands.Reader.TryRead(out var early) || Cursor.Position != start)
-                    throw new InvalidOperationException($"Input selected before confirmation: {early}");
-
-                Publish(first.Round, target + new Size(20, 20));
-                // Don't let the UI retire the old map before the hook receives the next round.
-                Tap(left, Keys.Escape, Keys.CapsLock, Keys.Space, Keys.F, Keys.A);
-                await Expect("dismiss-hints");
-                var second = await Expect("open-hints");
-                await WaitForOrdinaryKey(left);
-                if (Commands.Reader.TryRead(out var stale) || Cursor.Position != start)
-                    throw new InvalidOperationException($"The new round accepted input against the old map: {stale}");
-                Clear();
-                Publish(second.Round, target);
-                Tap(left, Keys.A);
-                var point = await Expect("point");
-                if (point.Round != second.Round || point.Target != target || Cursor.Position != start)
-                    throw new InvalidOperationException("The selection did not carry its published target.");
-                Cursor.Position = point.Target;
-                Clear();
-                await ExpectKeys(left, (0x100, Keys.A), (0x101, Keys.A));
-                if (Cursor.Position != target || hints.Visible || GetForegroundWindow() != left.Handle)
-                    throw new InvalidOperationException("The point-only round did not land, close, and retain foreground.");
-                Report("The hint fixture rejected A before publication and after Escape/reopen with the old map still published; a confirmed A moved without clicking or stealing focus.");
             }
             finally
             {
