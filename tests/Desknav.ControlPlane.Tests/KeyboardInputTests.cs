@@ -5,7 +5,7 @@ namespace Desknav.ControlPlane.Tests;
 public sealed class KeyboardInputTests
 {
     [Fact]
-    public async Task OneShotReturnsToTypingBeforeTheWindowCommandFinishes()
+    public void FinishingOneShotRestoresTypingButStillSwallowsRepeatAndRelease()
     {
         var keyboard = new KeyboardInput();
 
@@ -16,59 +16,25 @@ public sealed class KeyboardInputTests
         var command = Assert.IsType<KeyboardCommand.Komorebi>(decision.Command);
         Assert.Equal(new KeyboardCommand.Komorebi("focus", "left"), command);
 
-        var effect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stillRunning = KeyboardCommandDispatch.Run(
-            command, () => 1, _ => effect.Task, UnexpectedPrefix);
-        Assert.False(stillRunning.IsCompleted);
-
         Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
         Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.H, down: true));
         Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.H, down: false));
         Assert.False(Tap(keyboard, KeyboardKey.H).Swallow);
-        effect.SetResult();
-        await stillRunning;
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TerminalBindingUsesEntryContextButOutputRequiresTheOriginalWindow(bool moveBeforeKey)
+    [Fact]
+    public void TerminalBindingUsesTheWindowCapturedAtEntry()
     {
         var terminal = new ForegroundWindow(1, DesktopApp.Terminal);
-        // Before L, change both window and app. After L, another Terminal
-        // window must still not receive a prefix intended for the first.
-        var destination = new ForegroundWindow(2, moveBeforeKey ? DesktopApp.Other : DesktopApp.Terminal);
-        var foreground = terminal;
+        var destination = new ForegroundWindow(2, DesktopApp.Other);
         var keyboard = new KeyboardInput();
-        var injected = new List<KeyboardKey>();
 
-        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, foreground).Swallow);
-        if (moveBeforeKey)
-            foreground = destination;
-
-        var decision = Tap(keyboard, KeyboardKey.L, foreground);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
+        var decision = Tap(keyboard, KeyboardKey.L, destination);
         Assert.True(decision.Swallow);
-        var command = Assert.IsType<KeyboardCommand.AppShortcut>(decision.Command);
-        Assert.Equal(terminal.Handle, command.Window);
-        if (!moveBeforeKey)
-            foreground = destination;
-
-        await KeyboardCommandDispatch.Run(command, () => foreground.Handle, UnexpectedFocus, Send);
-        Assert.Empty(injected);
+        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle,
+            new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(KeyboardKey.L)), decision);
         Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
-
-        foreground = terminal;
-        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, foreground).Swallow);
-        var fresh = Assert.IsType<KeyboardCommand.AppShortcut>(
-            Tap(keyboard, KeyboardKey.L, foreground).Command);
-        await KeyboardCommandDispatch.Run(fresh, () => foreground.Handle, UnexpectedFocus, Send);
-        Assert.Equal([KeyboardKey.L], injected);
-
-        Task Send(KeyboardCommand.AppShortcut shortcut)
-        {
-            injected.Add(shortcut.Second!.Value.Key);
-            return Task.CompletedTask;
-        }
     }
 
     [Fact]
@@ -151,13 +117,13 @@ public sealed class KeyboardInputTests
 
         Assert.False(Tap(keyboard, key).Swallow);
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
-        Assert.Equal(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new(key)), Tap(keyboard, key).Command);
+        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(key)), Tap(keyboard, key));
         Assert.False(Tap(keyboard, key).Swallow);
 
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
-        Assert.Equal(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new(key)), Tap(keyboard, key).Command);
-        Assert.Equal(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new(key)), Tap(keyboard, key).Command);
+        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(key)), Tap(keyboard, key));
+        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(key)), Tap(keyboard, key));
         Assert.True(Tap(keyboard, KeyboardKey.Escape).Swallow);
         Assert.False(Tap(keyboard, key).Swallow);
     }
@@ -264,13 +230,13 @@ public sealed class KeyboardInputTests
 
         Assert.False(Tap(keyboard, binding, later).Swallow);
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, entry).Swallow);
-        Assert.Equal(expected, Tap(keyboard, binding, later).Command);
+        AssertShortcut(expected, Tap(keyboard, binding, later));
         Assert.False(Tap(keyboard, binding, later).Swallow);
 
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, entry).Swallow);
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, later).Swallow);
-        Assert.Equal(expected, Tap(keyboard, binding, later).Command);
-        Assert.Equal(expected, Tap(keyboard, binding, later).Command);
+        AssertShortcut(expected, Tap(keyboard, binding, later));
+        AssertShortcut(expected, Tap(keyboard, binding, later));
         Assert.True(Tap(keyboard, KeyboardKey.Escape, later).Swallow);
         Assert.False(Tap(keyboard, binding, later).Swallow);
     }
@@ -284,9 +250,8 @@ public sealed class KeyboardInputTests
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, app).Swallow);
         const ShortcutModifiers AltShift = ShortcutModifiers.Alt | ShortcutModifiers.Shift;
 
-        Assert.Equal(new KeyboardCommand.AppShortcut(app.Handle, new(KeyboardKey.T, AltShift),
-            new(KeyboardKey.Space), new(KeyboardKey.D, AltShift)),
-            Tap(keyboard, KeyboardKey.R, app).Command);
+        AssertShortcut(new KeyboardCommand.AppShortcut(app.Handle, new(KeyboardKey.T, AltShift),
+            new ShortcutChord(KeyboardKey.Space), new ShortcutChord(KeyboardKey.D, AltShift)), Tap(keyboard, KeyboardKey.R, app));
         Assert.False(Tap(keyboard, KeyboardKey.X, app).Swallow);
     }
 
@@ -300,6 +265,12 @@ public sealed class KeyboardInputTests
         return press;
     }
 
-    private static Task UnexpectedFocus(KeyboardCommand.Komorebi _) => throw new InvalidOperationException("Unexpected focus command.");
-    private static Task UnexpectedPrefix(KeyboardCommand.AppShortcut shortcut) => throw new InvalidOperationException($"Unexpected app shortcut: {shortcut}.");
+    private static void AssertShortcut(KeyboardCommand.AppShortcut expected, KeyboardDecision decision)
+    {
+        Assert.True(decision.Swallow);
+        var actual = Assert.IsType<KeyboardCommand.AppShortcut>(decision.Command);
+        Assert.Equal(expected.Window, actual.Window);
+        Assert.Equal(expected.First, actual.First);
+        Assert.Equal(expected.Remaining.AsEnumerable(), actual.Remaining.AsEnumerable());
+    }
 }

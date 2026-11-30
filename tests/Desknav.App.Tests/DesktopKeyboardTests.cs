@@ -59,12 +59,10 @@ public sealed partial class DesktopOverlayTests
                 await ReadTyping(other);
                 Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
                 Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Tap(otherWindow, KeyCode.VcX);
+                await ReadTyping(other);
 
                 await Focus(terminalWindow);
-                Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcL, KeyCode.VcX);
-                Assert.Equal("terminal-L", await desktop.Effects.Reader.ReadAsync(token));
-                await ReadTyping(terminal);
-
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcEscape, KeyCode.VcX);
                 await ReadTyping(terminal);
                 Assert.False(desktop.Effects.Reader.TryRead(out _));
@@ -77,9 +75,8 @@ public sealed partial class DesktopOverlayTests
                 Assert.Equal("move-up", await desktop.Effects.Reader.ReadAsync(token));
                 await ReadTyping(other);
 
-                Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcC, KeyCode.VcX);
-                Assert.Equal("shortcut-O", await desktop.Effects.Reader.ReadAsync(token));
-                await ReadTyping(other);
+                Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcC);
+                await ReadKeys(other, "down:LeftCtrl", "down:LeftShift", "down:O", "up:O", "up:LeftShift", "up:LeftCtrl");
                 await Focus(terminalWindow);
             }
             finally
@@ -94,14 +91,35 @@ public sealed partial class DesktopOverlayTests
             Assert.Equal("up:F", await terminal.StandardOutput.ReadLineAsync(token));
             await ReadTyping(terminal);
 
-            // The fixture records the native input with capture detached.
-            // Use the production shortcut encoder, not the actor's recorder.
             var native = new KeyboardDesktop();
             Assert.Equal(new ForegroundWindow(terminalWindow, DesktopApp.Other), native.ReadForeground());
-            await native.SendShortcut(new KeyboardCommand.AppShortcut(terminalWindow,
-                new(KeyboardKey.O, ShortcutModifiers.Control | ShortcutModifiers.Shift)));
-            foreach (var expected in new[] { "down:LeftCtrl", "down:LeftShift", "down:O", "up:O", "up:LeftShift", "up:LeftCtrl" })
-                Assert.Equal(expected, await terminal.StandardOutput.ReadLineAsync(token));
+
+            // Output uses the same L as the trigger, so verify native Terminal
+            // emission with the test hook detached. Only the test hook captures
+            // injected input; a live hook ignores it.
+            native.SendShortcut(new KeyboardCommand.AppShortcut(terminalWindow,
+                new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(KeyboardKey.L)));
+            await ReadKeys(terminal, "down:LeftCtrl", "down:B", "up:B", "up:LeftCtrl", "down:L", "up:L");
+
+            // A shortcut to a non-foreground fixture must emit nothing.
+            native.SendShortcut(new KeyboardCommand.AppShortcut(otherWindow, new(KeyboardKey.F8)));
+            Tap(terminalWindow, KeyCode.VcX);
+            await ReadTyping(terminal);
+
+            using var simulator = EventSimulator.Create("Desknav modifier smoke");
+            Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(KeyCode.VcLeftShift));
+            try
+            {
+                await ReadKeys(terminal, "down:LeftShift");
+                // Plain CodeFlow function keys retain the physical modifier.
+                native.SendShortcut(new KeyboardCommand.AppShortcut(terminalWindow, new(KeyboardKey.F8)));
+                await ReadKeys(terminal, "down:F8", "up:F8");
+            }
+            finally
+            {
+                simulator.SimulateKeyRelease(KeyCode.VcLeftShift);
+            }
+            await ReadKeys(terminal, "up:LeftShift");
         }
         finally
         {
@@ -198,10 +216,12 @@ public sealed partial class DesktopOverlayTests
                 token);
         }
 
-        async Task ReadTyping(Process fixture)
+        Task ReadTyping(Process fixture) => ReadKeys(fixture, "down:X", "up:X");
+
+        async Task ReadKeys(Process fixture, params string[] keys)
         {
-            Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
-            Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+            foreach (var key in keys)
+                Assert.Equal(key, await fixture.StandardOutput.ReadLineAsync(token));
         }
     }
 
@@ -334,10 +354,5 @@ public sealed partial class DesktopOverlayTests
             return FinishFocus.Task;
         }
 
-        internal override Task SendShortcut(KeyboardCommand.AppShortcut shortcut)
-        {
-            Effects.Writer.TryWrite(shortcut.Second is { } second ? $"terminal-{second.Key}" : $"shortcut-{shortcut.First.Key}");
-            return Task.CompletedTask;
-        }
     }
 }

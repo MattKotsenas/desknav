@@ -82,26 +82,29 @@ internal class KeyboardDesktop
             throw new InvalidOperationException($"komorebic {command.Verb} exited with code {process.ExitCode}.");
     }
 
-    internal virtual Task SendShortcut(KeyboardCommand.AppShortcut shortcut)
+    internal void SendShortcut(KeyboardCommand.AppShortcut shortcut)
     {
         // Never release a modifier owned by the physical keyboard just to
         // recreate a Kanata unmod macro.
-        if (ModifierDown(0x10) || ModifierDown(0x11) || ModifierDown(0x12)
-            || ModifierDown(0x5B) || ModifierDown(0x5C))
+        var hasModifiedChord = shortcut.First.Modifiers != ShortcutModifiers.None
+            || shortcut.Remaining.Any(static chord => chord.Modifiers != ShortcutModifiers.None);
+        if (hasModifiedChord && (ModifierDown(0x10) || ModifierDown(0x11) || ModifierDown(0x12)
+            || ModifierDown(0x5B) || ModifierDown(0x5C)))
         {
-            return Task.CompletedTask;
+            return;
         }
 
         var inputs = new List<Input>();
         AddChord(inputs, shortcut.First);
-        if (shortcut.Second is { } second)
-            AddChord(inputs, second);
-        if (shortcut.Third is { } third)
-            AddChord(inputs, third);
-        if (SendInput((uint)inputs.Count, [.. inputs], Marshal.SizeOf<Input>()) != inputs.Count)
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not send the complete app shortcut.");
+        foreach (var chord in shortcut.Remaining)
+            AddChord(inputs, chord);
 
-        return Task.CompletedTask;
+        Input[] batch = [.. inputs];
+        if (ForegroundHandle() != shortcut.Window)
+            return;
+
+        if (SendInput((uint)batch.Length, batch, Marshal.SizeOf<Input>()) != batch.Length)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not send the complete app shortcut.");
     }
 
     private static void AddChord(List<Input> inputs, ShortcutChord chord)

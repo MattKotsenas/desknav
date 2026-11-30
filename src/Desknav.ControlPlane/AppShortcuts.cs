@@ -14,9 +14,9 @@ internal static class AppShortcuts
 
         var handle = window.Handle;
         if (window.App == DesktopApp.Terminal && IsTerminalPrefixKey(key))
-            return new(handle, new(KeyboardKey.B, Control), new(key));
+            return new(handle, new(KeyboardKey.B, Control), new ShortcutChord(key));
         if (window.App == DesktopApp.CodeFlow && key == KeyboardKey.R)
-            return new(handle, new(KeyboardKey.T, AltShift), new(KeyboardKey.Space), new(KeyboardKey.D, AltShift));
+            return new(handle, new(KeyboardKey.T, AltShift), new ShortcutChord(KeyboardKey.Space), new ShortcutChord(KeyboardKey.D, AltShift));
 
         ShortcutChord? chord = (window.App, key) switch
         {

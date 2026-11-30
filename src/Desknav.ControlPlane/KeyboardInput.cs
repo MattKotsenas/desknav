@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Desknav.ControlPlane;
 
 internal enum KeyboardKey
@@ -65,8 +67,7 @@ internal abstract record KeyboardCommand
     internal sealed record Scroll(PointerControl Direction) : KeyboardCommand;
     internal sealed record Click(bool Right) : KeyboardCommand;
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
-    internal sealed record AppShortcut(nint Window, ShortcutChord First, ShortcutChord? Second = null,
-        ShortcutChord? Third = null) : KeyboardCommand;
+    internal sealed record AppShortcut(nint Window, ShortcutChord First, params ImmutableArray<ShortcutChord> Remaining) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
     internal sealed record CloseHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
     internal sealed record PointAtHint(TargetDiscoveryRequestId RequestId, PhysicalPoint Point) : KeyboardCommand;
