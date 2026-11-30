@@ -10,6 +10,8 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length != 1 || !Environment.UserInteractive || !Environment.Is64BitProcess)
+            throw new InvalidOperationException("Run on an isolated interactive Windows x64 desktop with an output path.");
         using var target = new Receiver { Text = "SharpHook benchmark — scripted input only" };
         target.Shown += async (_, _) =>
         {
@@ -86,7 +88,11 @@ internal static class Program
                 };
                 run = hook.RunAsync(GlobalHookType.Keyboard, useBackgroundThread: true);
                 if (!ready.Wait(TimeSpan.FromSeconds(5)))
-                    throw new InvalidOperationException("Hook did not start.");
+                {
+                    if (run.IsCompleted)
+                        run.GetAwaiter().GetResult();
+                    throw new InvalidOperationException($"Hook did not signal readiness; task status: {run.Status}.");
+                }
             }
 
             try
@@ -184,17 +190,17 @@ internal static class Program
             {
                 if (message.WParam.ToInt64() is 0x86 or 0x87)
                     Interlocked.Increment(ref canary);
-                var id = GetMessageExtraInfo().ToInt32();
-                if (message.WParam.ToInt64() == 0x41 && id >= 100_000)
+                var id = GetMessageExtraInfo().ToInt64();
+                if (message.WParam.ToInt64() == 0x41 && id is >= 100_000 and <= int.MaxValue)
                 {
                     if (message.Msg == 0x100)
                     {
                         receivedAt = Stopwatch.GetTimestamp();
-                        downId = id;
+                        downId = checked((int)id);
                     }
                     else
                     {
-                        upId = id;
+                        upId = checked((int)id);
                         finished.Set();
                     }
                 }
