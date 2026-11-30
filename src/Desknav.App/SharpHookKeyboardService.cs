@@ -13,7 +13,8 @@ namespace Desknav.App;
 internal sealed class SharpHookKeyboardService(
     IRequiredActor<RuntimeGuardian> runtime,
     RuntimeOutcome outcome,
-    KeyboardDesktop desktop)
+    KeyboardDesktop desktop,
+    KeyboardHintPublication hints)
     : BackgroundService
 {
     private readonly TaskCompletionSource _ready =
@@ -66,6 +67,7 @@ internal sealed class SharpHookKeyboardService(
             {
                 KeyCode.VcCapsLock => KeyboardKey.CapsLock,
                 KeyCode.VcEscape => KeyboardKey.Escape,
+                KeyCode.VcSpace => KeyboardKey.Space,
                 KeyCode.VcF => KeyboardKey.F,
                 KeyCode.VcH => KeyboardKey.H,
                 KeyCode.VcL => KeyboardKey.L,
@@ -78,7 +80,10 @@ internal sealed class SharpHookKeyboardService(
             var foreground = down && key == KeyboardKey.CapsLock
                 ? desktop.ReadForeground()
                 : default;
-            var decision = input.Handle(key, down, foreground, identity);
+            var label = args.Data.RawCode is >= 'A' and <= 'Z'
+                ? (char)(args.Data.RawCode + ('a' - 'A'))
+                : default;
+            var decision = input.Handle(key, down, foreground, identity, label, hints.Read());
             args.SuppressEvent = decision.Swallow;
             if (decision.Command is { } command)
                 recipient.Tell(command, ActorRefs.NoSender);

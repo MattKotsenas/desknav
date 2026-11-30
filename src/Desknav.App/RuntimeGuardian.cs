@@ -26,7 +26,8 @@ internal sealed class RuntimeGuardian : ReceiveActor
         IOverlayRenderer overlayRenderer,
         IHostApplicationLifetime applicationLifetime,
         RuntimeOutcome outcome,
-        KeyboardDesktop? keyboardDesktop = null)
+        KeyboardDesktop? keyboardDesktop = null,
+        KeyboardHintPublication? keyboardHints = null)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -34,13 +35,12 @@ internal sealed class RuntimeGuardian : ReceiveActor
         var overlay = Context.ActorOf(
             OverlayActor.CreateProps(overlayRenderer),
             "overlay");
+        var discovery = TargetDiscoveryActor.CreateProps(targetDiscovery, TargetDiscoveryTimeout);
         var coordinator = Context.ActorOf(
-            NavigationCoordinator.CreateProps(
-                TargetDiscoveryActor.CreateProps(
-                    targetDiscovery,
-                    TargetDiscoveryTimeout),
-                ActorRefs.Nobody,
-                overlay),
+            keyboardHints is null
+                ? NavigationCoordinator.CreateProps(discovery, ActorRefs.Nobody, overlay)
+                : Props.Create(() => new NavigationCoordinator(
+                    discovery, ActorRefs.Nobody, overlay, keyboardHints.Publish)),
             "coordinator");
         Context.Watch(overlay);
         Context.Watch(coordinator);
@@ -59,6 +59,13 @@ internal sealed class RuntimeGuardian : ReceiveActor
                 Props.Create(() => new KeyboardCommandActor(keyboardDesktop)),
                 "keyboard-commands");
             Context.Watch(commands);
+            Receive<KeyboardCommand.OpenHints>(command => coordinator.Tell(command, Self));
+            Receive<KeyboardCommand.CloseHints>(command => coordinator.Tell(command, Self));
+            Receive<KeyboardCommand.PointAtHint>(point =>
+            {
+                coordinator.Tell(new KeyboardCommand.CloseHints(point.RequestId), Self);
+                commands.Forward(point);
+            });
             Receive<KeyboardCommand>(commands.Forward);
         }
     }

@@ -14,6 +14,8 @@ public partial class MainWindow : Window
         {
             PreviewKeyDown += (_, e) => SignalKey("down", e.Key);
             PreviewKeyUp += (_, e) => SignalKey("up", e.Key);
+            PreviewMouseDown += (_, e) => Console.WriteLine($"mouse-down:{e.ChangedButton}");
+            PreviewMouseUp += (_, e) => Console.WriteLine($"mouse-up:{e.ChangedButton}");
         }
 
         if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_TAB") == "1")

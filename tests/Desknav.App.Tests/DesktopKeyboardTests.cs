@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Drawing;
+
+using Desknav.ControlPlane;
 using System.Threading.Channels;
 using System.Windows.Threading;
 
@@ -104,6 +107,99 @@ public sealed partial class DesktopOverlayTests
         {
             Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
             Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+        }
+    }
+
+    [DesktopFact]
+    public async Task RealHookSelectsAnOnScreenHintAndMovesWithoutClicking()
+    {
+        Assert.True(Environment.UserInteractive, "Run desktop smoke in a logged-in Windows session.");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        using var fixture = Start("Desknav.UIAutomation.Fixture", reportKeys: true);
+        var desktop = new RecordingKeyboardDesktop();
+        var dispatcherReady = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            dispatcherReady.SetResult(Dispatcher.CurrentDispatcher);
+            Dispatcher.Run();
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        var dispatcher = await dispatcherReady.Task.WaitAsync(token);
+        var originalCursor = System.Windows.Forms.Cursor.Position;
+        try
+        {
+            var ready = await fixture.StandardOutput.ReadLineAsync(token);
+            var window = fixture.MainWindowHandle;
+            Assert.NotEqual(nint.Zero, window);
+            Assert.Equal($"{window.ToInt64()} {fixture.Id}", ready);
+            _ = SetForegroundWindow(window);
+            await ObserveAsync(() => GetForegroundWindow() == window, "The hint fixture could not take focus.", token);
+
+            var fixtureBounds = await ReadDesktopAsync(
+                () => System.Windows.Automation.AutomationElement.FromHandle(window).Current.BoundingRectangle,
+                token);
+            using var host = DesknavRuntime
+                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], dispatcher)
+                .ConfigureServices((_, services) => services.AddSingleton<KeyboardDesktop>(desktop))
+                .Build();
+            await host.StartAsync(token);
+            try
+            {
+                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                var publication = host.Services.GetRequiredService<KeyboardHintPublication>();
+                var labelsBeforeOpening = await ReadDesktopAsync(
+                    () => VisibleText(Environment.ProcessId, fixtureBounds), token);
+                Assert.Empty(labelsBeforeOpening);
+                Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcF);
+                await ObserveAsync(
+                    () =>
+                    {
+                        if (host.Services.GetRequiredService<RuntimeOutcome>().Failure is { } failure)
+                            throw new InvalidOperationException("Desknav failed before confirming the hint map.", failure);
+                        return publication.Read() is not null;
+                    },
+                    "No confirmed target map was published.",
+                    token);
+                var map = Assert.IsType<TargetMap>(publication.Read());
+                var label = map.Targets.First();
+                var shown = await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token);
+                Assert.Contains(label.Label.Value, shown);
+                Assert.Equal(window, GetForegroundWindow());
+
+                var bounds = label.Target.Bounds;
+                var destination = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+                var start = new Point((int)fixtureBounds.Left + 1, (int)fixtureBounds.Top + 1);
+                Assert.NotEqual(destination, start);
+                System.Windows.Forms.Cursor.Position = start;
+                Assert.Equal(start, System.Windows.Forms.Cursor.Position);
+
+                Tap(window, label.Label.Value.Select(c => Enum.Parse<KeyCode>($"Vc{char.ToUpperInvariant(c)}")).ToArray());
+                await ObserveAsync(
+                    () => System.Windows.Forms.Cursor.Position == destination
+                        && VisibleText(Environment.ProcessId, fixtureBounds).Count == 0,
+                    "Selection did not move the pointer to the target and hide the overlay.",
+                    token);
+                Assert.Equal(window, GetForegroundWindow());
+                Tap(window, KeyCode.VcX);
+                // The fixture also reports mouse buttons, so a click or leaked
+                // shortcut event would arrive before this typing sentinel.
+                Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+            }
+            finally
+            {
+                await host.StopAsync();
+            }
+        }
+        finally
+        {
+            System.Windows.Forms.Cursor.Position = originalCursor;
+            dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
+            Assert.True(thread.Join(ObservationTimeout), "Overlay dispatcher did not shut down.");
+            await StopAsync(fixture);
         }
     }
 

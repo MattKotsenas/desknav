@@ -157,10 +157,25 @@ internal static class NavigationWorkflow
             });
     }
 
+    internal static NavigationDecision OpenKeyboardHints(
+        NavigationWorkflowState state, TargetDiscoveryRequestId requestId) =>
+        StartTargetDiscovery(state, requestId, null);
+
+    internal static NavigationDecision CloseKeyboardHints(
+        NavigationWorkflowState state, TargetDiscoveryRequestId requestId)
+    {
+        var pending = state.TargetDiscovery is TargetDiscoveryLifecycle.Active active
+            && active.RequestId == requestId;
+        var visible = state.Presentation.Presentation is TargetPresentation.Visible visiblePresentation
+            && visiblePresentation.Map.RequestId == requestId;
+
+        return pending || visible ? EndCommandSession(state, null) : Decision(state);
+    }
+
     private static NavigationDecision StartTargetDiscovery(
         NavigationWorkflowState state,
         TargetDiscoveryRequestId nextRequestId,
-        NavigationEffect.ReportCommandInput reportInput)
+        NavigationEffect.ReportCommandInput? reportInput)
     {
         var previousRequestId = state.TargetDiscovery
             is TargetDiscoveryLifecycle.Active active
@@ -182,31 +197,27 @@ internal static class NavigationWorkflow
             Presentation = invalidated.Presentation,
         };
 
-        if (previousRequestId is { } previous)
-        {
-            return Decision(
-                nextState,
-                reportInput,
-                invalidated.Effects,
-                new NavigationEffect.CancelDiscovery(previous),
-                new NavigationEffect.RequestTargetDiscovery(nextRequestId));
-        }
+        var effects = ImmutableArray.CreateBuilder<NavigationEffect>();
+        if (reportInput is not null)
+            effects.Add(reportInput);
 
-        return Decision(
-            nextState,
-            reportInput,
-            invalidated.Effects,
-            new NavigationEffect.RequestTargetDiscovery(nextRequestId));
+        effects.AddRange(invalidated.Effects);
+        if (previousRequestId is { } previous)
+            effects.Add(new NavigationEffect.CancelDiscovery(previous));
+
+        effects.Add(new NavigationEffect.RequestTargetDiscovery(nextRequestId));
+        return new NavigationDecision(nextState, effects.ToImmutable());
     }
 
     private static NavigationDecision EndCommandSession(
         NavigationWorkflowState state,
-        NavigationEffect report)
+        NavigationEffect? report)
     {
+        var effects = ImmutableArray.CreateBuilder<NavigationEffect>();
+        if (report is not null)
+            effects.Add(report);
         if (state.CommandProgress == CommandProgress.Inactive)
-        {
-            return Decision(state, report);
-        }
+            return new NavigationDecision(state, effects.ToImmutable());
 
         var invalidated = InvalidatePresentation(state.Presentation);
         var ended = state with
@@ -218,21 +229,13 @@ internal static class NavigationWorkflow
                     invalidated.Presentation)),
             Presentation = invalidated.Presentation,
         };
-        if (state.TargetDiscovery is TargetDiscoveryLifecycle.Active active)
-        {
-            return Decision(
-                ended,
-                report,
-                invalidated.Effects,
-                new NavigationEffect.CancelDiscovery(active.RequestId),
-                new NavigationEffect.ReportCommandSessionEnded());
-        }
 
-        return Decision(
-            ended,
-            report,
-            invalidated.Effects,
-            new NavigationEffect.ReportCommandSessionEnded());
+        effects.AddRange(invalidated.Effects);
+        if (state.TargetDiscovery is TargetDiscoveryLifecycle.Active active)
+            effects.Add(new NavigationEffect.CancelDiscovery(active.RequestId));
+
+        effects.Add(new NavigationEffect.ReportCommandSessionEnded());
+        return new NavigationDecision(ended, effects.ToImmutable());
     }
 
     private static PresentationInvalidation InvalidatePresentation(
@@ -278,13 +281,6 @@ internal static class NavigationWorkflow
             ? null
             : WorkflowGeneration.From(lastValue);
     }
-
-    private static NavigationDecision Decision(
-        NavigationWorkflowState state,
-        NavigationEffect first,
-        ImmutableArray<NavigationEffect> additional,
-        params NavigationEffect[] remaining) =>
-        new(state, [first, .. additional, .. remaining]);
 
     private static NavigationDecision Decision(
         NavigationWorkflowState state,
