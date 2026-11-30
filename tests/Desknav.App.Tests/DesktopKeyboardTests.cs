@@ -30,6 +30,7 @@ public sealed partial class DesktopOverlayTests
             var terminalWindow = await ReadFixtureWindow(terminal);
             var otherWindow = await ReadFixtureWindow(other);
             desktop.TerminalWindow = terminalWindow;
+            desktop.TeamsWindow = otherWindow;
 
             using var host = DesknavRuntime
                 .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
@@ -75,6 +76,10 @@ public sealed partial class DesktopOverlayTests
                 Assert.Equal("focus-down", await desktop.Effects.Reader.ReadAsync(token));
                 Assert.Equal("move-up", await desktop.Effects.Reader.ReadAsync(token));
                 await ReadTyping(other);
+
+                Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcC, KeyCode.VcX);
+                Assert.Equal("shortcut-O", await desktop.Effects.Reader.ReadAsync(token));
+                await ReadTyping(other);
                 await Focus(terminalWindow);
             }
             finally
@@ -88,6 +93,15 @@ public sealed partial class DesktopOverlayTests
             Assert.Equal("down:F", await terminal.StandardOutput.ReadLineAsync(token));
             Assert.Equal("up:F", await terminal.StandardOutput.ReadLineAsync(token));
             await ReadTyping(terminal);
+
+            // The fixture records the native input with capture detached.
+            // Use the production shortcut encoder, not the actor's recorder.
+            var native = new KeyboardDesktop();
+            Assert.Equal(new ForegroundWindow(terminalWindow, DesktopApp.Other), native.ReadForeground());
+            await native.SendShortcut(new KeyboardCommand.AppShortcut(terminalWindow,
+                new(KeyboardKey.O, ShortcutModifiers.Control | ShortcutModifiers.Shift)));
+            foreach (var expected in new[] { "down:LeftCtrl", "down:LeftShift", "down:O", "up:O", "up:LeftShift", "up:LeftCtrl" })
+                Assert.Equal(expected, await terminal.StandardOutput.ReadLineAsync(token));
         }
         finally
         {
@@ -298,6 +312,7 @@ public sealed partial class DesktopOverlayTests
     private sealed class RecordingKeyboardDesktop : KeyboardDesktop
     {
         internal nint TerminalWindow { get; set; }
+        internal nint TeamsWindow { get; set; }
         internal Channel<string> Effects { get; } = Channel.CreateUnbounded<string>();
         internal Channel<nint> EntryWindows { get; } = Channel.CreateUnbounded<nint>();
         internal TaskCompletionSource FinishFocus { get; } =
@@ -305,10 +320,12 @@ public sealed partial class DesktopOverlayTests
 
         internal override bool AcceptSimulatedInput => true;
 
-        internal override bool IsTerminalWindow(nint window)
+        internal override DesktopApp ClassifyWindow(nint window)
         {
             EntryWindows.Writer.TryWrite(window);
-            return window == TerminalWindow;
+            return window == TerminalWindow ? DesktopApp.Terminal
+                : window == TeamsWindow ? DesktopApp.Teams
+                : DesktopApp.Other;
         }
 
         internal override Task RunKomorebi(KeyboardCommand.Komorebi command)
@@ -317,9 +334,9 @@ public sealed partial class DesktopOverlayTests
             return FinishFocus.Task;
         }
 
-        internal override Task SendTerminalPrefix(KeyboardKey key)
+        internal override Task SendShortcut(KeyboardCommand.AppShortcut shortcut)
         {
-            Effects.Writer.TryWrite($"terminal-{key}");
+            Effects.Writer.TryWrite(shortcut.Second is { } second ? $"terminal-{second.Key}" : $"shortcut-{shortcut.First.Key}");
             return Task.CompletedTask;
         }
     }

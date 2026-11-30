@@ -6,12 +6,12 @@ internal static class KeyboardCommandDispatch
         KeyboardCommand command,
         Func<nint> foreground,
         Func<KeyboardCommand.Komorebi, Task> runKomorebi,
-        Func<KeyboardKey, Task> sendTerminalPrefix) =>
+        Func<KeyboardCommand.AppShortcut, Task> sendShortcut) =>
         command switch
         {
             KeyboardCommand.Komorebi komorebi => runKomorebi(komorebi),
-            KeyboardCommand.TerminalPrefix terminal =>
-                foreground() == terminal.Window ? sendTerminalPrefix(terminal.Key) : Task.CompletedTask,
+            KeyboardCommand.AppShortcut shortcut =>
+                foreground() == shortcut.Window ? sendShortcut(shortcut) : Task.CompletedTask,
             _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
 }

@@ -15,7 +15,7 @@ internal sealed class KeyboardCommandActor : ReceiveActor
             try
             {
                 await KeyboardCommandDispatch.Run(
-                    command, desktop.ForegroundHandle, desktop.RunKomorebi, desktop.SendTerminalPrefix);
+                    command, desktop.ForegroundHandle, desktop.RunKomorebi, desktop.SendShortcut);
             }
             catch (Exception error)
             {
