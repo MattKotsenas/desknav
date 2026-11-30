@@ -40,7 +40,7 @@ public sealed class KeyboardInputTests
         var destination = new ForegroundWindow(2, IsTerminal: !moveBeforeKey);
         var foreground = terminal;
         var keyboard = new KeyboardInput();
-        var injected = new List<char>();
+        var injected = new List<KeyboardKey>();
 
         Assert.True(Tap(keyboard, KeyboardKey.CapsLock, foreground).Swallow);
         if (moveBeforeKey)
@@ -62,9 +62,9 @@ public sealed class KeyboardInputTests
         var fresh = Assert.IsType<KeyboardCommand.TerminalPrefix>(
             Tap(keyboard, KeyboardKey.L, foreground).Command);
         await KeyboardCommandDispatch.Run(fresh, () => foreground.Handle, UnexpectedFocus, Send);
-        Assert.Equal(['l'], injected);
+        Assert.Equal([KeyboardKey.L], injected);
 
-        Task Send(char key)
+        Task Send(KeyboardKey key)
         {
             injected.Add(key);
             return Task.CompletedTask;
@@ -139,6 +139,29 @@ public sealed class KeyboardInputTests
         Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
     }
 
+    [Theory]
+    [InlineData(0x48)] // h: psmux pane left
+    [InlineData(0x31)] // 1: psmux select window
+    [InlineData(0xDC)] // backslash: psmux split
+    public void TerminalPrefixForwardsTheExistingKeyInOneShotAndStickyMode(int virtualKey)
+    {
+        var terminal = new ForegroundWindow(1, true);
+        var keyboard = new KeyboardInput();
+        var key = (KeyboardKey)virtualKey;
+
+        Assert.False(Tap(keyboard, key).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
+        Assert.Equal(new KeyboardCommand.TerminalPrefix(terminal.Handle, key), Tap(keyboard, key).Command);
+        Assert.False(Tap(keyboard, key).Swallow);
+
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
+        Assert.Equal(new KeyboardCommand.TerminalPrefix(terminal.Handle, key), Tap(keyboard, key).Command);
+        Assert.Equal(new KeyboardCommand.TerminalPrefix(terminal.Handle, key), Tap(keyboard, key).Command);
+        Assert.True(Tap(keyboard, KeyboardKey.Escape).Swallow);
+        Assert.False(Tap(keyboard, key).Swallow);
+    }
+
     private static KeyboardDecision Tap(
         KeyboardInput keyboard,
         KeyboardKey key,
@@ -150,5 +173,5 @@ public sealed class KeyboardInputTests
     }
 
     private static Task UnexpectedFocus(KeyboardCommand.Komorebi _) => throw new InvalidOperationException("Unexpected focus command.");
-    private static Task UnexpectedPrefix(char key) => throw new InvalidOperationException($"Unexpected terminal prefix: {key}.");
+    private static Task UnexpectedPrefix(KeyboardKey key) => throw new InvalidOperationException($"Unexpected terminal prefix: {key}.");
 }

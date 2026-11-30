@@ -60,7 +60,7 @@ public sealed partial class DesktopOverlayTests
 
                 await Focus(terminalWindow);
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcL, KeyCode.VcX);
-                Assert.Equal("terminal-l", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal("terminal-L", await desktop.Effects.Reader.ReadAsync(token));
                 await ReadTyping(terminal);
 
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcEscape, KeyCode.VcX);
@@ -245,7 +245,7 @@ public sealed partial class DesktopOverlayTests
             return FinishFocus.Task;
         }
 
-        internal override Task SendTerminalPrefix(char key)
+        internal override Task SendTerminalPrefix(KeyboardKey key)
         {
             Effects.Writer.TryWrite($"terminal-{key}");
             return Task.CompletedTask;

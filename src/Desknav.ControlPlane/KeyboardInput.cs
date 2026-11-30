@@ -11,11 +11,11 @@ internal enum KeyboardKey
     Up = 0x26,
     Right = 0x27,
     Down = 0x28,
-    One = '1', Two = '2', Three = '3', Four = '4',
-    Five = '5', Six = '6', Seven = '7', Eight = '8',
-    A = 'A', D = 'D', E = 'E', F = 'F', G = 'G', H = 'H',
-    J = 'J', K = 'K', L = 'L', M = 'M', N = 'N', P = 'P',
-    Q = 'Q', S = 'S', T = 'T', U = 'U', W = 'W', X = 'X', Y = 'Y',
+    Zero = '0', One = '1', Two = '2', Three = '3', Four = '4',
+    Five = '5', Six = '6', Seven = '7', Eight = '8', Nine = '9',
+    A = 'A', B = 'B', C = 'C', D = 'D', E = 'E', F = 'F', G = 'G', H = 'H', I = 'I',
+    J = 'J', K = 'K', L = 'L', M = 'M', N = 'N', O = 'O', P = 'P',
+    Q = 'Q', R = 'R', S = 'S', T = 'T', U = 'U', V = 'V', W = 'W', X = 'X', Y = 'Y', Z = 'Z',
     LeftWin = 0x5B,
     RightWin = 0x5C,
     LeftShift = 0xA0,
@@ -24,6 +24,14 @@ internal enum KeyboardKey
     RightControl = 0xA3,
     LeftAlt = 0xA4,
     RightAlt = 0xA5,
+    Semicolon = 0xBA,
+    Comma = 0xBC,
+    Minus = 0xBD,
+    Period = 0xBE,
+    OpenBracket = 0xDB,
+    Backslash = 0xDC,
+    CloseBracket = 0xDD,
+    Apostrophe = 0xDE,
 }
 
 internal readonly record struct ForegroundWindow(nint Handle, bool IsTerminal);
@@ -33,7 +41,7 @@ internal readonly record struct KeyboardDecision(bool Swallow, KeyboardCommand? 
 internal abstract record KeyboardCommand
 {
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
-    internal sealed record TerminalPrefix(nint Window, char Key) : KeyboardCommand;
+    internal sealed record TerminalPrefix(nint Window, KeyboardKey Key) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
     internal sealed record CloseHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
     internal sealed record PointAtHint(TargetDiscoveryRequestId RequestId, PhysicalPoint Point) : KeyboardCommand;
@@ -148,10 +156,10 @@ internal sealed class KeyboardInput
         if (KomorebiBinding(key) is { } command)
             return CompleteWindowCommand(command);
 
-        if (_mode == Mode.Window && key == KeyboardKey.L
+        if (_mode == Mode.Window && IsTerminalPrefixKey(key)
             && _entryWindow is { IsTerminal: true, Handle: not 0 })
         {
-            return CompleteWindowCommand(new KeyboardCommand.TerminalPrefix(_entryWindow.Handle, 'l'));
+            return CompleteWindowCommand(new KeyboardCommand.TerminalPrefix(_entryWindow.Handle, key));
         }
 
         return new KeyboardDecision(true);
@@ -208,6 +216,15 @@ internal sealed class KeyboardInput
             _ => null,
         };
     }
+
+    private static bool IsTerminalPrefixKey(KeyboardKey key) => key is
+        >= KeyboardKey.Zero and <= KeyboardKey.Nine
+        or KeyboardKey.B or KeyboardKey.C or KeyboardKey.G or KeyboardKey.H or KeyboardKey.I
+        or KeyboardKey.J or KeyboardKey.K or KeyboardKey.L or KeyboardKey.M or KeyboardKey.N
+        or KeyboardKey.O or KeyboardKey.P or KeyboardKey.Q or KeyboardKey.R or KeyboardKey.T
+        or KeyboardKey.U or KeyboardKey.V or KeyboardKey.X or KeyboardKey.Y or KeyboardKey.Z
+        or KeyboardKey.Semicolon or KeyboardKey.Comma or KeyboardKey.Minus or KeyboardKey.Period
+        or KeyboardKey.OpenBracket or KeyboardKey.Backslash or KeyboardKey.CloseBracket or KeyboardKey.Apostrophe;
 
     private static bool IsModifier(KeyboardKey key) => key is
         KeyboardKey.LeftShift or KeyboardKey.RightShift or KeyboardKey.LeftControl or KeyboardKey.RightControl

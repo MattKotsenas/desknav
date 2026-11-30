@@ -61,7 +61,7 @@ internal class KeyboardDesktop
             throw new InvalidOperationException($"komorebic {command.Verb} exited with code {process.ExitCode}.");
     }
 
-    internal virtual Task SendTerminalPrefix(char key)
+    internal virtual Task SendTerminalPrefix(KeyboardKey key)
     {
         // Do not release a modifier owned by the physical keyboard. Matching
         // Kanata's modifier-restoring macros is outside this initial binding.
@@ -71,7 +71,7 @@ internal class KeyboardDesktop
             return Task.CompletedTask;
         }
 
-        var destination = (ushort)char.ToUpperInvariant(key);
+        var destination = (ushort)key;
         Input[] inputs =
         [
             Keyboard(0xA2), Keyboard(0x42), Keyboard(0x42, up: true), Keyboard(0xA2, up: true),

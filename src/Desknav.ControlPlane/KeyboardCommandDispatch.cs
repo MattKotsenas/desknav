@@ -6,7 +6,7 @@ internal static class KeyboardCommandDispatch
         KeyboardCommand command,
         Func<nint> foreground,
         Func<KeyboardCommand.Komorebi, Task> runKomorebi,
-        Func<char, Task> sendTerminalPrefix) =>
+        Func<KeyboardKey, Task> sendTerminalPrefix) =>
         command switch
         {
             KeyboardCommand.Komorebi komorebi => runKomorebi(komorebi),

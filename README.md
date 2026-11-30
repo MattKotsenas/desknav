@@ -45,8 +45,9 @@ dotnet run --project src\Desknav.App -- Keyboard:UseSharpHook=true
 This selects SharpHook instead of Kanata ingress. With `komorebic.exe` on
 PATH, use Caps for one-shot window commands or tap Caps twice for sticky
 window mode. The focus, move, stack, resize, and workspace bindings use the
-existing keys. `Caps → l` still sends `Ctrl+B`, then `l`, in Windows Terminal
-if the original window is foreground and no modifier is held.
+existing keys. In Windows Terminal, the psmux bindings send `Ctrl+B` followed
+by the selected key, if the original window is foreground and no modifier
+is held.
 
 `Caps → Space → f` opens hints. Typing a label moves the pointer and dismisses
 the overlay without clicking. Press Escape to leave capture, then Ctrl+C in
