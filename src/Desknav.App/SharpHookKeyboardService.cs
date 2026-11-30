@@ -63,16 +63,7 @@ internal sealed class SharpHookKeyboardService(
                 return;
             }
 
-            var key = args.Data.KeyCode switch
-            {
-                KeyCode.VcCapsLock => KeyboardKey.CapsLock,
-                KeyCode.VcEscape => KeyboardKey.Escape,
-                KeyCode.VcSpace => KeyboardKey.Space,
-                KeyCode.VcF => KeyboardKey.F,
-                KeyCode.VcH => KeyboardKey.H,
-                KeyCode.VcL => KeyboardKey.L,
-                _ => KeyboardKey.Other,
-            };
+            var key = (KeyboardKey)args.Data.RawCode;
             // Native raw codes distinguish keys for which SharpHook has no portable key code.
             var identity = args.Data.KeyCode == KeyCode.VcUndefined
                 ? 0x10000 + args.Data.RawCode

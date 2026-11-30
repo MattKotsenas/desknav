@@ -66,6 +66,15 @@ public sealed partial class DesktopOverlayTests
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcEscape, KeyCode.VcX);
                 await ReadTyping(terminal);
                 Assert.False(desktop.Effects.Reader.TryRead(out _));
+
+                Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
+                Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                await Focus(otherWindow);
+                Tap(otherWindow, KeyCode.VcJ, KeyCode.VcD, KeyCode.VcK, KeyCode.VcCapsLock, KeyCode.VcX);
+                Assert.Equal("focus-down", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal("move-up", await desktop.Effects.Reader.ReadAsync(token));
+                await ReadTyping(other);
+                await Focus(terminalWindow);
             }
             finally
             {
@@ -230,9 +239,9 @@ public sealed partial class DesktopOverlayTests
             return window == TerminalWindow;
         }
 
-        internal override Task FocusLeft()
+        internal override Task RunKomorebi(KeyboardCommand.Komorebi command)
         {
-            Effects.Writer.TryWrite("focus-left");
+            Effects.Writer.TryWrite($"{command.Verb}-{command.Argument}");
             return FinishFocus.Task;
         }
 

@@ -18,7 +18,7 @@ internal sealed class KeyboardCommandActor : ReceiveActor
                     desktop.PointAt(point.Point);
                 else
                     await KeyboardCommandDispatch.Run(
-                        command, desktop.ForegroundHandle, desktop.FocusLeft, desktop.SendTerminalPrefix);
+                        command, desktop.ForegroundHandle, desktop.RunKomorebi, desktop.SendTerminalPrefix);
             }
             catch (Exception error)
             {
