@@ -1,0 +1,87 @@
+using Akka.Actor;
+using Akka.Hosting;
+
+using Microsoft.Extensions.Hosting;
+
+using Desknav.ControlPlane;
+
+using SharpHook;
+using SharpHook.Data;
+
+namespace Desknav.App;
+
+internal sealed class SharpHookKeyboardService(
+    IRequiredActor<RuntimeGuardian> runtime,
+    RuntimeOutcome outcome,
+    KeyboardDesktop desktop)
+    : BackgroundService
+{
+    private readonly TaskCompletionSource _ready =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal Task Ready => _ready.Task;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var recipient = runtime.ActorRef;
+        var input = new KeyboardInput();
+        using var hook = new SimpleGlobalHook();
+        hook.HookEnabled += (_, _) => _ready.TrySetResult();
+        hook.KeyPressed += (_, args) => Handle(args, down: true);
+        hook.KeyReleased += (_, args) => Handle(args, down: false);
+
+        try
+        {
+            var running = hook.RunAsync(GlobalHookType.Keyboard, useBackgroundThread: true);
+            if (await Task.WhenAny(Ready, running).WaitAsync(TimeSpan.FromSeconds(5))
+                    .ConfigureAwait(false) == Ready)
+            {
+                using var registration = stoppingToken.Register(hook.Stop);
+                await running.ConfigureAwait(false);
+            }
+            else
+            {
+                await running.ConfigureAwait(false);
+            }
+
+            if (!stoppingToken.IsCancellationRequested)
+                throw new InvalidOperationException("The keyboard hook stopped unexpectedly.");
+        }
+        catch (Exception error)
+        {
+            _ready.TrySetException(error);
+            outcome.RecordFailure(error);
+            throw;
+        }
+
+        void Handle(KeyboardHookEventArgs args, bool down)
+        {
+            if (stoppingToken.IsCancellationRequested
+                || (args.IsEventSimulated && !desktop.AcceptSimulatedInput))
+            {
+                return;
+            }
+
+            var key = args.Data.KeyCode switch
+            {
+                KeyCode.VcCapsLock => KeyboardKey.CapsLock,
+                KeyCode.VcEscape => KeyboardKey.Escape,
+                KeyCode.VcF => KeyboardKey.F,
+                KeyCode.VcH => KeyboardKey.H,
+                KeyCode.VcL => KeyboardKey.L,
+                _ => KeyboardKey.Other,
+            };
+            // Native raw codes distinguish keys for which SharpHook has no portable key code.
+            var identity = args.Data.KeyCode == KeyCode.VcUndefined
+                ? 0x10000 + args.Data.RawCode
+                : (int)args.Data.KeyCode;
+            var foreground = down && key == KeyboardKey.CapsLock
+                ? desktop.ReadForeground()
+                : default;
+            var decision = input.Handle(key, down, foreground, identity);
+            args.SuppressEvent = decision.Swallow;
+            if (decision.Command is { } command)
+                recipient.Tell(command, ActorRefs.NoSender);
+        }
+    }
+}

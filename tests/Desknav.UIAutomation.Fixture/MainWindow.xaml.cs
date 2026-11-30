@@ -10,6 +10,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ContentRendered += HandleContentRendered;
+        if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_KEYS") == "1")
+        {
+            PreviewKeyDown += (_, e) => SignalKey("down", e.Key);
+            PreviewKeyUp += (_, e) => SignalKey("up", e.Key);
+        }
+
         if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_TAB") == "1")
         {
             PreviewKeyDown += (_, e) =>
@@ -21,6 +27,12 @@ public partial class MainWindow : Window
                 }
             };
         }
+    }
+
+    private static void SignalKey(string direction, System.Windows.Input.Key key)
+    {
+        Console.Out.WriteLine($"{direction}:{key}");
+        Console.Out.Flush();
     }
 
     private async void HandleContentRendered(object? sender, EventArgs e)

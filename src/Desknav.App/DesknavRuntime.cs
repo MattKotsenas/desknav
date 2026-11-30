@@ -5,6 +5,7 @@ using Akka.Actor;
 using Akka.DependencyInjection;
 using Akka.Hosting;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -29,23 +30,27 @@ internal static class DesknavRuntime
             .CreateDefaultBuilder(args)
             .UseConsoleLifetime()
             .ConfigureServices(
-                (_, services) =>
+                (context, services) =>
                 {
-                    services
-                        .AddOptionsWithValidateOnStart<
-                            KanataOptions,
-                            KanataOptionsValidator>()
-                        .BindConfiguration(KanataOptions.SectionName);
-                    services.AddSingleton(
-                        provider => IPEndPoint.Parse(
-                            provider
-                                .GetRequiredService<
-                                    IOptions<KanataOptions>>()
-                                .Value
-                                .Endpoint));
+                    var useSharpHook = context.Configuration.GetValue<bool>("Keyboard:UseSharpHook");
+                    if (useSharpHook)
+                    {
+                        services.AddSingleton<KeyboardDesktop>();
+                        services.AddSingleton<SharpHookKeyboardService>();
+                    }
+                    else
+                    {
+                        services
+                            .AddOptionsWithValidateOnStart<KanataOptions, KanataOptionsValidator>()
+                            .BindConfiguration(KanataOptions.SectionName);
+                        services.AddSingleton(
+                            provider => IPEndPoint.Parse(
+                                provider.GetRequiredService<IOptions<KanataOptions>>().Value.Endpoint));
+                        services.AddSingleton<IKanataFrameParser, KanataFrameParser>();
+                        services.AddSingleton<KanataTcpIngress>();
+                    }
+
                     services.AddSingleton(dispatcher);
-                    services.AddSingleton<IKanataFrameParser, KanataFrameParser>();
-                    services.AddSingleton<KanataTcpIngress>();
                     services.AddSingleton<ITargetScanner, WindowsTargetScanner>();
                     services.AddSingleton<
                         ITargetDiscovery,
@@ -75,7 +80,10 @@ internal static class DesknavRuntime
                                         runtime);
                                 });
                         });
-                    services.AddHostedService<KanataIngressService>();
+                    if (useSharpHook)
+                        services.AddHostedService(provider => provider.GetRequiredService<SharpHookKeyboardService>());
+                    else
+                        services.AddHostedService<KanataIngressService>();
                 });
     }
 }

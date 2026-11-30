@@ -34,6 +34,21 @@ their labels. Escape hides the overlay. Labels are display-only; Desknav does
 not accept label input or perform actions. Press Ctrl+C, or stop Kanata, to
 exit Desknav.
 
+## Try the experimental keyboard hook
+
+In an isolated Windows session with Kanata and Mousemaster stopped, run:
+
+```powershell
+dotnet run --project src\Desknav.App -- Keyboard:UseSharpHook=true
+```
+
+This selects SharpHook instead of Kanata ingress. It currently supports
+`Caps → f → h` (focus left, with `komorebic.exe` on PATH) and
+`Caps → l` in Windows Terminal (send `Ctrl+B`, then `l`, if the original
+window is still foreground and no modifier is held). Escape returns to typing;
+Ctrl+C stops Desknav. This path does not yet support hints, sticky shortcuts,
+or held pointer movement. The Kanata-backed overlay remains the default.
+
 ## Inspect UI Automation targets
 
 The target dump scans the foreground window after a short delay and writes

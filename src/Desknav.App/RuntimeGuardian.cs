@@ -25,7 +25,8 @@ internal sealed class RuntimeGuardian : ReceiveActor
         ITargetDiscovery targetDiscovery,
         IOverlayRenderer overlayRenderer,
         IHostApplicationLifetime applicationLifetime,
-        RuntimeOutcome outcome)
+        RuntimeOutcome outcome,
+        KeyboardDesktop? keyboardDesktop = null)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -41,16 +42,25 @@ internal sealed class RuntimeGuardian : ReceiveActor
                 ActorRefs.Nobody,
                 overlay),
             "coordinator");
-        var kanata = Context.ActorOf(
-            KanataActor.CreateProps(coordinator),
-            "kanata");
         Context.Watch(overlay);
         Context.Watch(coordinator);
-        Context.Watch(kanata);
 
         Receive<RuntimeFailure>(failure => StopApplication(failure.Cause));
         Receive<Terminated>(Handle);
-        ReceiveAny(kanata.Forward);
+        if (keyboardDesktop is null)
+        {
+            var kanata = Context.ActorOf(KanataActor.CreateProps(coordinator), "kanata");
+            Context.Watch(kanata);
+            ReceiveAny(kanata.Forward);
+        }
+        else
+        {
+            var commands = Context.ActorOf(
+                Props.Create(() => new KeyboardCommandActor(keyboardDesktop)),
+                "keyboard-commands");
+            Context.Watch(commands);
+            Receive<KeyboardCommand>(commands.Forward);
+        }
     }
 
     protected override SupervisorStrategy SupervisorStrategy() =>
