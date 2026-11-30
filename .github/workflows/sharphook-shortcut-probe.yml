@@ -1,0 +1,31 @@
+name: Probe a single keyboard hook with desktop shortcuts
+on:
+  push:
+    branches: [feature/sharphook-shortcut-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install pinned Komorebi
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP/komorebi.zip"
+          Invoke-WebRequest 'https://github.com/LGUG2Z/komorebi/releases/download/v0.1.41/komorebi-0.1.41-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '838b1cbe551dbfada306a91e23fd536f8cea059ff619ad98495379e5228055b9') {
+            throw 'The Komorebi archive did not match its pinned SHA-256.'
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
+      - name: Drive the foreground fixture through SharpHook
+        shell: pwsh
+        run: |
+          $cli = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Select-Object -First 1
+          dotnet run --configuration Release --project eng/probes/SharpHookShortcuts -- $cli.FullName
