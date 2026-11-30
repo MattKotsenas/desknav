@@ -117,12 +117,16 @@ public sealed partial class DesktopOverlayTests
                 await AssertPointerStops();
 
                 System.Windows.Forms.Cursor.Position = center;
-                Tap(window, KeyCode.VcComma, KeyCode.VcU, KeyCode.VcO, KeyCode.VcSemicolon, KeyCode.VcQuote);
+                Tap(window, KeyCode.VcComma);
                 Assert.Equal("wheel:120", await terminal.StandardOutput.ReadLineAsync(token));
+                Tap(window, KeyCode.VcU);
                 Assert.Equal("horizontal-wheel:-120", await terminal.StandardOutput.ReadLineAsync(token));
+                Tap(window, KeyCode.VcO);
                 Assert.Equal("horizontal-wheel:120", await terminal.StandardOutput.ReadLineAsync(token));
+                Tap(window, KeyCode.VcSemicolon);
                 Assert.Equal("mouse-down:Left", await terminal.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("mouse-up:Left", await terminal.StandardOutput.ReadLineAsync(token));
+                Tap(window, KeyCode.VcQuote);
                 Assert.Equal("mouse-down:Right", await terminal.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("mouse-up:Right", await terminal.StandardOutput.ReadLineAsync(token));
 

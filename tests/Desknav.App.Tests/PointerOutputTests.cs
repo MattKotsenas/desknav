@@ -47,21 +47,30 @@ public sealed class PointerOutputTests
         testTimeout.CancelAfter(TimeSpan.FromSeconds(5));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(testTimeout.Token);
         using var desktop = new RecordingPointer();
-        var clock = new ManualClock();
+        using var beforeDueCheck = new ManualResetEventSlim();
+        var checkingDue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clock = new ManualClock
+        {
+            BeforeFirstDueCheck = () =>
+            {
+                checkingDue.SetResult();
+                if (!beforeDueCheck.Wait(TimeSpan.FromSeconds(5)))
+                    throw new TimeoutException("The test did not release the wheel clock.");
+            },
+        };
         var output = new PointerOutput(desktop, NullLogger.Instance, clock);
-        var held = PointerControl.Right | PointerControl.WheelLeft;
-        output.Publish(held, new KeyboardCommand.Scroll(PointerControl.WheelLeft));
+        output.Publish(PointerControl.WheelLeft, new KeyboardCommand.Scroll(PointerControl.WheelLeft));
         var worker = Task.Run(() => output.RunAsync(stop.Token), stop.Token);
 
         try
         {
-            await desktop.MoveStarted.Task.WaitAsync(testTimeout.Token);
+            await checkingDue.Task.WaitAsync(testTimeout.Token);
             Assert.Equal(["WheelLeft"], desktop.Gestures);
             clock.Advance(TimeSpan.FromMilliseconds(100));
-            output.Publish(PointerControl.Right, new KeyboardCommand.Click(Right: false));
-            output.Publish(held, new KeyboardCommand.Scroll(PointerControl.WheelLeft));
-            output.Publish(held, new KeyboardCommand.Click(Right: true));
-            desktop.ReleaseMove.Set();
+            output.Publish(PointerControl.None, new KeyboardCommand.Click(Right: false));
+            output.Publish(PointerControl.WheelLeft, new KeyboardCommand.Scroll(PointerControl.WheelLeft));
+            output.Publish(PointerControl.WheelLeft, new KeyboardCommand.Click(Right: true));
+            beforeDueCheck.Set();
 
             await desktop.RightClicked.Task.WaitAsync(testTimeout.Token);
             Assert.Equal(["WheelLeft", "left-click", "WheelLeft", "right-click"], desktop.Gestures);
@@ -69,7 +78,7 @@ public sealed class PointerOutputTests
         finally
         {
             stop.Cancel();
-            desktop.ReleaseMove.Set();
+            beforeDueCheck.Set();
             await StopWorker(worker, stop.Token);
         }
     }
@@ -154,9 +163,20 @@ public sealed class PointerOutputTests
     private sealed class ManualClock : TimeProvider
     {
         private long _ticks;
+        private int _reads;
 
+        public Action? BeforeFirstDueCheck { get; init; }
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public override long GetTimestamp()
+        {
+            // For a wheel-only press, the worker records the initial notch
+            // on the first read and checks the elapsed time on the second.
+            if (BeforeFirstDueCheck is { } beforeCheck && Interlocked.Increment(ref _reads) == 2)
+                beforeCheck();
+            return Interlocked.Read(ref _ticks);
+        }
+
         public void Advance(TimeSpan interval) => Interlocked.Add(ref _ticks, interval.Ticks);
     }
 }

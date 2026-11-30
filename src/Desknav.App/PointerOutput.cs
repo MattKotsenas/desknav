@@ -97,9 +97,10 @@ internal sealed class PointerOutput(KeyboardDesktop desktop, ILogger log, TimePr
                 var direction = WheelDirections[i];
                 if ((held & direction) == 0 || lastWheel[i] is not { } last)
                     continue;
+                var due = clock.GetElapsedTime(last) >= WheelInterval;
                 if (!CanContinue(state))
                     break;
-                if (clock.GetElapsedTime(last) >= WheelInterval)
+                if (due)
                     lastWheel[i] = SendWheel(direction);
                 needsTick |= lastWheel[i].HasValue;
             }
