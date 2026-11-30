@@ -224,7 +224,8 @@ public sealed partial class DesktopOverlayTests(ITestOutputHelper output)
         }
     }
 
-    private static Process Start(string project, string? argument = null, bool reportTab = false)
+    private static Process Start(
+        string project, string? argument = null, bool reportTab = false, bool reportKeys = false)
     {
         // UseArtifactsOutput puts each project in a sibling folder with the same configuration pivot.
         var testOutput = new DirectoryInfo(AppContext.BaseDirectory);
@@ -236,7 +237,7 @@ public sealed partial class DesktopOverlayTests(ITestOutputHelper output)
         {
             CreateNoWindow = true,
             UseShellExecute = false,
-            RedirectStandardInput = reportTab,
+            RedirectStandardInput = reportTab || reportKeys,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
@@ -248,6 +249,11 @@ public sealed partial class DesktopOverlayTests(ITestOutputHelper output)
         if (reportTab)
         {
             start.Environment["DESKNAV_REPORT_TAB"] = "1";
+        }
+
+        if (reportKeys)
+        {
+            start.Environment["DESKNAV_REPORT_KEYS"] = "1";
         }
 
         return Process.Start(start)

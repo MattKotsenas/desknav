@@ -2,6 +2,7 @@ namespace Desknav.ControlPlane;
 
 internal enum KeyboardKey
 {
+    Other,
     CapsLock,
     Escape,
     F,
@@ -24,23 +25,25 @@ internal abstract record KeyboardCommand
 // carried out after this method returns, not as part of the transition.
 internal sealed class KeyboardInput
 {
-    private readonly Dictionary<KeyboardKey, bool> _held = new();
+    private readonly Dictionary<int, bool> _held = new();
     private Mode _mode;
     private ForegroundWindow _entryWindow;
 
     public KeyboardDecision Handle(
         KeyboardKey key,
         bool down,
-        ForegroundWindow foreground = default)
+        ForegroundWindow foreground = default,
+        int? physicalKey = null)
     {
+        var identity = physicalKey ?? (int)key;
         if (!down)
-            return new KeyboardDecision(_held.Remove(key, out var swallowed) && swallowed);
+            return new KeyboardDecision(_held.Remove(identity, out var swallowed) && swallowed);
 
-        if (_held.TryGetValue(key, out var alreadySwallowed))
+        if (_held.TryGetValue(identity, out var alreadySwallowed))
             return new KeyboardDecision(alreadySwallowed);
 
         var decision = Press(key, foreground);
-        _held.Add(key, decision.Swallow);
+        _held.Add(identity, decision.Swallow);
         return decision;
     }
 
