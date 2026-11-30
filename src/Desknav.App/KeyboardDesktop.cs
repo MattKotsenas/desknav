@@ -9,7 +9,7 @@ namespace Desknav.App;
 
 /// <summary>
 /// Windows operations outside keyboard policy. Only the entry-context read runs
-/// on the hook thread; deferred output runs on the command actor.
+/// on the hook thread; deferred output runs on the command actor or pointer worker.
 /// </summary>
 internal class KeyboardDesktop
 {
@@ -83,6 +83,35 @@ internal class KeyboardDesktop
         return Task.CompletedTask;
     }
 
+    internal void MovePointer(int x, int y) =>
+        SendMouse([Mouse(0x0001, x: x, y: y)], "move the pointer");
+
+    internal void ScrollPointer(PointerControl direction)
+    {
+        var (flags, delta) = direction switch
+        {
+            PointerControl.WheelUp => (0x0800u, 120),
+            PointerControl.WheelDown => (0x0800u, -120),
+            PointerControl.WheelLeft => (0x1000u, -120),
+            PointerControl.WheelRight => (0x1000u, 120),
+            _ => throw new ArgumentOutOfRangeException(nameof(direction)),
+        };
+        SendMouse([Mouse(flags, data: unchecked((uint)delta))], "scroll");
+    }
+
+    internal void ClickPointer(bool right)
+    {
+        Input[] click = right ? [Mouse(0x0008), Mouse(0x0010)] : [Mouse(0x0002), Mouse(0x0004)];
+        var sent = SendInput(2, click, Marshal.SizeOf<Input>());
+        if (sent != 2)
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (sent == 1)
+                _ = SendInput(1, [click[1]], Marshal.SizeOf<Input>());
+            throw new Win32Exception(error, "Could not send a complete pointer click.");
+        }
+    }
+
     internal void PointAt(PhysicalPoint point)
     {
         if (!SetCursorPos(point.X, point.Y))
@@ -92,6 +121,17 @@ internal class KeyboardDesktop
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetCursorPos(int x, int y);
+
+    private static void SendMouse(Input[] inputs, string action)
+    {
+        if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>()) != inputs.Length)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), $"Could not {action}.");
+    }
+
+    private static Input Mouse(uint flags, int x = 0, int y = 0, uint data = 0) => new()
+    {
+        Data = new InputData { Mouse = new MouseInputData { X = x, Y = y, Data = data, Flags = flags } },
+    };
 
     private static Input Keyboard(ushort key, bool up = false) => new()
     {

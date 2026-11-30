@@ -49,11 +49,16 @@ existing keys. In Windows Terminal, the psmux bindings send `Ctrl+B` followed
 by the selected key, if the original window is foreground and no modifier
 is held.
 
-`Caps → Space → f` opens hints. Typing a label moves the pointer and dismisses
-the overlay without clicking. Press Escape to leave capture, then Ctrl+C in
-the launching console to stop Desknav. If the hook is unresponsive, end
-Desknav in Task Manager. Held pointer movement and the full set of app
-shortcuts are not yet available. The Kanata-backed overlay remains the default.
+`Caps → Space` enters pointer mode. Hold `h`, `j`, `k`, or `l` to move; hold
+`d` or `s` to slow down. Use comma and `m` to scroll up and down, and `u`
+and `o` to scroll left and right. Release semicolon or apostrophe to click
+left or right. Press `f` to open hints. Typing a label moves the pointer and
+dismisses the overlay without clicking. Escape or Caps leaves pointer mode.
+
+Press Escape to leave capture, then Ctrl+C in the launching console to stop
+Desknav. If the hook is unresponsive, end Desknav in Task Manager. Grid
+hints and some app shortcuts are not yet available. The Kanata-backed overlay
+remains the default.
 
 ## Inspect UI Automation targets
 

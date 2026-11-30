@@ -46,6 +46,7 @@ public sealed partial class DesktopOverlayTests
 
                 Tap(terminalWindow, KeyCode.VcX);
                 await ReadTyping(terminal);
+                await CheckPointer(terminalWindow);
                 desktop.FinishFocus.SetResult();
 
                 Tap(terminalWindow, KeyCode.VcCapsLock);
@@ -92,6 +93,66 @@ public sealed partial class DesktopOverlayTests
         {
             await StopAsync(other);
             await StopAsync(terminal);
+        }
+
+        async Task CheckPointer(nint window)
+        {
+            var bounds = await ReadDesktopAsync(
+                () => System.Windows.Automation.AutomationElement.FromHandle(window).Current.BoundingRectangle,
+                token);
+            var center = new Point((int)(bounds.Left + bounds.Width / 2), (int)(bounds.Top + bounds.Height / 2));
+            var original = System.Windows.Forms.Cursor.Position;
+            using var simulator = EventSimulator.Create("Desknav pointer smoke");
+
+            try
+            {
+                System.Windows.Forms.Cursor.Position = center;
+                Assert.Equal(center, System.Windows.Forms.Cursor.Position);
+                Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace);
+                Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(KeyCode.VcL));
+                await ObserveAsync(() => System.Windows.Forms.Cursor.Position.X >= center.X + 5,
+                    "Held L did not move the pointer while the Komorebi command was blocked.", token);
+                Assert.Equal(UioHookResult.Success, simulator.SimulateKeyRelease(KeyCode.VcL));
+                await AssertPointerStops();
+
+                System.Windows.Forms.Cursor.Position = center;
+                Tap(window, KeyCode.VcComma, KeyCode.VcSemicolon, KeyCode.VcQuote);
+                Assert.Equal("wheel:120", await terminal.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("mouse-down:Left", await terminal.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("mouse-up:Left", await terminal.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("mouse-down:Right", await terminal.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("mouse-up:Right", await terminal.StandardOutput.ReadLineAsync(token));
+
+                Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(KeyCode.VcH));
+                await ObserveAsync(() => System.Windows.Forms.Cursor.Position.X <= center.X - 5,
+                    "Held H did not move the pointer left.", token);
+                Tap(window, KeyCode.VcEscape, KeyCode.VcX);
+                await ReadTyping(terminal);
+                // Escape must stop the pointer even while H remains pressed.
+                await AssertPointerStops();
+            }
+            finally
+            {
+                simulator.SimulateKeyRelease(KeyCode.VcL);
+                simulator.SimulateKeyRelease(KeyCode.VcH);
+                System.Windows.Forms.Cursor.Position = original;
+            }
+
+            async Task AssertPointerStops()
+            {
+                // Leave room for an already submitted OS event, then observe
+                // for several movement intervals away from a screen edge.
+                await Task.Delay(32, token);
+                var stopped = System.Windows.Forms.Cursor.Position;
+                Assert.InRange(stopped.X, center.X - 100, center.X + 100);
+                var observation = Stopwatch.StartNew();
+                do
+                {
+                    await Task.Delay(12, token);
+                    Assert.Equal(stopped, System.Windows.Forms.Cursor.Position);
+                }
+                while (observation.ElapsedMilliseconds < 100);
+            }
         }
 
         async Task<nint> ReadFixtureWindow(Process fixture)
