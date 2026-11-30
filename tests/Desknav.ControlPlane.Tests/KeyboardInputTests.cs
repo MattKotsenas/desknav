@@ -13,11 +13,12 @@ public sealed class KeyboardInputTests
         Assert.True(Tap(keyboard, KeyboardKey.F).Swallow);
         var decision = keyboard.Handle(KeyboardKey.H, down: true);
         Assert.True(decision.Swallow);
-        var command = Assert.IsType<KeyboardCommand.FocusLeft>(decision.Command);
+        var command = Assert.IsType<KeyboardCommand.Komorebi>(decision.Command);
+        Assert.Equal(new KeyboardCommand.Komorebi("focus", "left"), command);
 
         var effect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stillRunning = KeyboardCommandDispatch.Run(
-            command, () => 1, () => effect.Task, UnexpectedPrefix);
+            command, () => 1, _ => effect.Task, UnexpectedPrefix);
         Assert.False(stillRunning.IsCompleted);
 
         Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
@@ -88,6 +89,56 @@ public sealed class KeyboardInputTests
         Assert.False(Tap(keyboard, KeyboardKey.F).Swallow);
     }
 
+    [Fact]
+    public void StickySubModeKeepsCapturingAcrossCommandsAndClosesWithCaps()
+    {
+        var keyboard = new KeyboardInput();
+
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.F).Swallow);
+        Assert.Equal(new KeyboardCommand.Komorebi("focus", "left"), Tap(keyboard, KeyboardKey.H).Command);
+        Assert.Equal(new KeyboardCommand.Komorebi("focus", "down"), Tap(keyboard, KeyboardKey.J).Command);
+        Assert.True(Tap(keyboard, KeyboardKey.D).Swallow);
+        Assert.Equal(new KeyboardCommand.Komorebi("move", "up"), Tap(keyboard, KeyboardKey.K).Command);
+
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
+    }
+
+    [Fact]
+    public void StickyTopLevelCapsReturnsToOneShotAndModifierPressesPassThrough()
+    {
+        var keyboard = new KeyboardInput();
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.False(Tap(keyboard, KeyboardKey.LeftAlt).Swallow);
+        Assert.False(Tap(keyboard, KeyboardKey.Left).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.Equal(new KeyboardCommand.Komorebi("focus-last-workspace"), Tap(keyboard, KeyboardKey.Tab).Command);
+        Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
+    }
+
+    [Theory]
+    [InlineData((int)KeyboardKey.F, (int)KeyboardKey.G, "cycle-focus", "next", null)]
+    [InlineData((int)KeyboardKey.D, (int)KeyboardKey.Eight, "move-to-workspace", "7", null)]
+    [InlineData((int)KeyboardKey.S, (int)KeyboardKey.P, "cycle-stack", "previous", null)]
+    [InlineData((int)KeyboardKey.E, (int)KeyboardKey.J, "resize-axis", "vertical", "decrease")]
+    [InlineData((int)KeyboardKey.W, (int)KeyboardKey.One, "focus-workspaces", "0", null)]
+    [InlineData((int)KeyboardKey.A, (int)KeyboardKey.M, "manage", null, null)]
+    public void ExistingWindowCommandsAreOneShots(
+        int mode, int key, string verb, string? argument, string? option)
+    {
+        var keyboard = new KeyboardInput();
+        Assert.False(Tap(keyboard, (KeyboardKey)key).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, (KeyboardKey)mode).Swallow);
+        Assert.Equal(
+            new KeyboardDecision(true, new KeyboardCommand.Komorebi(verb, argument, option)),
+            Tap(keyboard, (KeyboardKey)key));
+        Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
+    }
+
     private static KeyboardDecision Tap(
         KeyboardInput keyboard,
         KeyboardKey key,
@@ -98,6 +149,6 @@ public sealed class KeyboardInputTests
         return press;
     }
 
-    private static Task UnexpectedFocus() => throw new InvalidOperationException("Unexpected focus command.");
+    private static Task UnexpectedFocus(KeyboardCommand.Komorebi _) => throw new InvalidOperationException("Unexpected focus command.");
     private static Task UnexpectedPrefix(char key) => throw new InvalidOperationException($"Unexpected terminal prefix: {key}.");
 }

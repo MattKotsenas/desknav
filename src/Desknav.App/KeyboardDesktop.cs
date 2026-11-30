@@ -31,14 +31,19 @@ internal class KeyboardDesktop
 
     internal virtual nint ForegroundHandle() => GetForegroundWindow();
 
-    internal virtual async Task FocusLeft()
+    internal virtual async Task RunKomorebi(KeyboardCommand.Komorebi command)
     {
         var start = new ProcessStartInfo("komorebic.exe")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            ArgumentList = { "focus", "left" },
+            ArgumentList = { command.Verb },
         };
+        if (command.Argument is { } argument)
+            start.ArgumentList.Add(argument);
+        if (command.Option is { } option)
+            start.ArgumentList.Add(option);
+
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException("Could not start komorebic.");
         try
@@ -53,7 +58,7 @@ internal class KeyboardDesktop
         }
 
         if (process.ExitCode != 0)
-            throw new InvalidOperationException($"komorebic focus left exited with code {process.ExitCode}.");
+            throw new InvalidOperationException($"komorebic {command.Verb} exited with code {process.ExitCode}.");
     }
 
     internal virtual Task SendTerminalPrefix(char key)
