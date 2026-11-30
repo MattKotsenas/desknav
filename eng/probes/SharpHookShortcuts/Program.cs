@@ -47,7 +47,8 @@ internal static class Program
         // The fixture stands in for a foreground terminal only during the prefix test.
         var terminalContext = false;
         var mode = Mode.Typing;
-        Point? readyTarget = null;
+        var round = 0;
+        PublishedTarget? readyTarget = null;
         var held = new HashSet<KeyCode>();
         using var hook = new SimpleGlobalHook();
         var startup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -83,16 +84,13 @@ internal static class Program
                     break;
                 case (Mode.Pointer, KeyCode.VcF):
                     mode = Mode.Hints;
-                    command = new Command("open-hints");
+                    command = new Command("open-hints", Round: ++round);
                     break;
                 case (Mode.Hints, KeyCode.VcA):
-                    lock (hints)
+                    if (Volatile.Read(ref readyTarget) is { } ready && ready.Round == round)
                     {
-                        if (readyTarget is Point target)
-                        {
-                            mode = Mode.Typing;
-                            command = new Command("point", target);
-                        }
+                        mode = Mode.Typing;
+                        command = new Command("point", ready.Point, round);
                     }
                     break;
                 case (Mode.Hints, KeyCode.VcEscape):
@@ -151,32 +149,32 @@ internal static class Program
                 var target = left.PointToScreen(new Point(150, 130));
                 Cursor.Position = start;
                 Tap(left, Keys.CapsLock, Keys.Space, Keys.F);
-                await Expect("open-hints");
+                var first = await Expect("open-hints");
                 Tap(left, Keys.A); // Deliberately before any label is published.
                 await WaitForOrdinaryKey(left);
                 if (Commands.Reader.TryRead(out var early) || Cursor.Position != start)
                     throw new InvalidOperationException($"Input selected before confirmation: {early}");
-                Publish(target);
-                Tap(left, Keys.Escape);
-                await Expect("dismiss-hints");
-                Clear();
-                if (Cursor.Position != start)
-                    throw new InvalidOperationException("Escape moved the pointer.");
-                await ExpectKeys(left, (0x100, Keys.A), (0x101, Keys.A));
 
-                Tap(left, Keys.CapsLock, Keys.Space, Keys.F);
-                await Expect("open-hints");
-                Publish(target);
+                Publish(first.Round, target + new Size(20, 20));
+                // Don't let the UI retire the old map before the hook receives the next round.
+                Tap(left, Keys.Escape, Keys.CapsLock, Keys.Space, Keys.F, Keys.A);
+                await Expect("dismiss-hints");
+                var second = await Expect("open-hints");
+                await WaitForOrdinaryKey(left);
+                if (Commands.Reader.TryRead(out var stale) || Cursor.Position != start)
+                    throw new InvalidOperationException($"The new round accepted input against the old map: {stale}");
+                Clear();
+                Publish(second.Round, target);
                 Tap(left, Keys.A);
                 var point = await Expect("point");
-                if (point.Target != target || Cursor.Position != start)
+                if (point.Round != second.Round || point.Target != target || Cursor.Position != start)
                     throw new InvalidOperationException("The selection did not carry its published target.");
                 Cursor.Position = point.Target;
                 Clear();
                 await ExpectKeys(left, (0x100, Keys.A), (0x101, Keys.A));
                 if (Cursor.Position != target || hints.Visible || GetForegroundWindow() != left.Handle)
                     throw new InvalidOperationException("The point-only round did not land, close, and retain foreground.");
-                Report("A non-activating hint fixture rejected pre-confirmation A; Escape did not move; the next round moved only.");
+                Report("The hint fixture rejected A before publication and after Escape/reopen with the old map still published; a confirmed A moved without clicking or stealing focus.");
             }
             finally
             {
@@ -189,20 +187,18 @@ internal static class Program
             await running.WaitAsync(TimeSpan.FromSeconds(5));
         }
 
-        void Publish(Point point)
+        void Publish(int forRound, Point point)
         {
             hints.Location = point;
             hints.Show(left);
             if (GetForegroundWindow() != left.Handle)
                 throw new InvalidOperationException("Hint window took focus.");
-            lock (hints)
-                readyTarget = point;
+            Volatile.Write(ref readyTarget, new PublishedTarget(forRound, point));
         }
 
         void Clear()
         {
-            lock (hints)
-                readyTarget = null;
+            Volatile.Write(ref readyTarget, null);
             hints.Hide();
         }
 
@@ -323,7 +319,8 @@ internal static class Program
     }
 
     private enum Mode { Typing, Window, Focus, Pointer, Hints }
-    private sealed record Command(string Name, Point Target = default);
+    private sealed record PublishedTarget(int Round, Point Point);
+    private sealed record Command(string Name, Point Target = default, int Round = 0);
 
     // x64 INPUT contains a union whose size is set by its MOUSEINPUT member.
     [StructLayout(LayoutKind.Explicit, Size = 40)]
