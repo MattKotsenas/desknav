@@ -117,10 +117,17 @@ internal static class Program
             }
 
             // First verify Komorebi can manage and navigate the two fixture windows.
-            await RunKomorebic(komorebic, "start", "--await-configuration");
+            using var wm = Process.Start(new ProcessStartInfo
+            {
+                FileName = Path.Combine(Path.GetDirectoryName(komorebic)!, "komorebi.exe"),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                ArgumentList = { "--clean-state" },
+            }) ?? throw new InvalidOperationException("Could not start komorebi.");
             try
             {
-                await RunKomorebic(komorebic, "complete-configuration");
+                AllowSetForegroundWindow(wm.Id);
+                await WaitForKomorebi();
                 await NavTo(left, "left", right);
                 await NavTo(right, "right", left);
 
@@ -178,7 +185,33 @@ internal static class Program
             }
             finally
             {
-                await RunKomorebic(komorebic, "stop");
+                if (!wm.HasExited)
+                {
+                    try
+                    {
+                        await RunKomorebic(komorebic, "stop");
+                        await wm.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    }
+                    finally
+                    {
+                        if (!wm.HasExited)
+                            wm.Kill();
+                    }
+                }
+            }
+
+            async Task WaitForKomorebi()
+            {
+                var start = Stopwatch.GetTimestamp();
+                while (!wm.HasExited && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(10))
+                {
+                    if (await KomorebicExitCode(komorebic, "state") == 0)
+                        return;
+                    await Task.Delay(100);
+                }
+                throw new InvalidOperationException(wm.HasExited
+                    ? $"komorebi exited before it was ready (code {wm.ExitCode})."
+                    : "komorebi did not answer state requests.");
             }
         }
         finally
@@ -261,13 +294,34 @@ internal static class Program
 
     private static async Task RunKomorebic(string path, params string[] args)
     {
-        var start = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = true };
+        var code = await KomorebicExitCode(path, args);
+        if (code != 0)
+            throw new InvalidOperationException($"komorebic {string.Join(' ', args)} failed with exit code {code}.");
+    }
+
+    private static async Task<int> KomorebicExitCode(string path, params string[] args)
+    {
+        var start = new ProcessStartInfo(path) { UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not launch komorebic.");
-        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"komorebic {string.Join(' ', args)} failed with exit code {process.ExitCode}.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException error)
+        {
+            if (!process.HasExited)
+                process.Kill();
+            throw new InvalidOperationException($"komorebic {string.Join(' ', args)} did not exit.", error);
+        }
+        await stdout;
+        if (await stderr is { Length: > 0 } diagnostics)
+            Console.Error.WriteLine(diagnostics);
+        return process.ExitCode;
     }
 
     private static void Report(string observation) => Console.WriteLine("::notice title=Shortcut probe::" + observation);
@@ -344,4 +398,6 @@ internal static class Program
     private static extern IntPtr GetForegroundWindow();
     [DllImport("user32")]
     private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 }
