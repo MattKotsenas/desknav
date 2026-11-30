@@ -61,11 +61,6 @@ internal sealed class RuntimeGuardian : ReceiveActor
             Context.Watch(commands);
             Receive<KeyboardCommand.OpenHints>(command => coordinator.Tell(command, Self));
             Receive<KeyboardCommand.CloseHints>(command => coordinator.Tell(command, Self));
-            Receive<KeyboardCommand.PointAtHint>(point =>
-            {
-                coordinator.Tell(new KeyboardCommand.CloseHints(point.RequestId), Self);
-                commands.Forward(point);
-            });
             Receive<KeyboardCommand>(commands.Forward);
         }
     }

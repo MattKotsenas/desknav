@@ -2,6 +2,7 @@ using Akka.Actor;
 using Akka.Hosting;
 
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 using Desknav.ControlPlane;
 
@@ -14,7 +15,8 @@ internal sealed class SharpHookKeyboardService(
     IRequiredActor<RuntimeGuardian> runtime,
     RuntimeOutcome outcome,
     KeyboardDesktop desktop,
-    KeyboardHintPublication hints)
+    KeyboardHintPublication hints,
+    ILogger<SharpHookKeyboardService> log)
     : BackgroundService
 {
     private readonly TaskCompletionSource _ready =
@@ -26,6 +28,9 @@ internal sealed class SharpHookKeyboardService(
     {
         var recipient = runtime.ActorRef;
         var input = new KeyboardInput();
+        var pointer = new PointerOutput(desktop, log, TimeProvider.System);
+        using var pointerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var pointerRun = pointer.RunAsync(pointerStop.Token);
         using var hook = new SimpleGlobalHook();
         hook.HookEnabled += (_, _) => _ready.TrySetResult();
         hook.KeyPressed += (_, args) => Handle(args, down: true);
@@ -38,6 +43,9 @@ internal sealed class SharpHookKeyboardService(
                     .ConfigureAwait(false) == Ready)
             {
                 using var registration = stoppingToken.Register(hook.Stop);
+                var ended = await Task.WhenAny(running, pointerRun).ConfigureAwait(false);
+                if (ended == pointerRun && !stoppingToken.IsCancellationRequested)
+                    await pointerRun.ConfigureAwait(false);
                 await running.ConfigureAwait(false);
             }
             else
@@ -53,6 +61,17 @@ internal sealed class SharpHookKeyboardService(
             _ready.TrySetException(error);
             outcome.RecordFailure(error);
             throw;
+        }
+        finally
+        {
+            await pointerStop.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await pointerRun.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (pointerStop.IsCancellationRequested)
+            {
+            }
         }
 
         void Handle(KeyboardHookEventArgs args, bool down)
@@ -76,7 +95,18 @@ internal sealed class SharpHookKeyboardService(
                 : default;
             var decision = input.Handle(key, down, foreground, identity, label, hints.Read());
             args.SuppressEvent = decision.Swallow;
-            if (decision.Command is { } command)
+            var gesture = decision.Command is KeyboardCommand.Click or KeyboardCommand.Scroll or KeyboardCommand.PointAtHint
+                ? decision.Command
+                : null;
+            pointer.Publish(input.PointerHeld, gesture);
+
+            var command = decision.Command switch
+            {
+                KeyboardCommand.Click or KeyboardCommand.Scroll => null,
+                KeyboardCommand.PointAtHint point => new KeyboardCommand.CloseHints(point.RequestId),
+                _ => decision.Command,
+            };
+            if (command is not null)
                 recipient.Tell(command, ActorRefs.NoSender);
         }
     }

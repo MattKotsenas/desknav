@@ -21,6 +21,13 @@ The keyboard machine captures Terminal context at command entry. The output
 boundary checks the captured window again before emitting keys. This check
 rejects known focus changes; it is not atomic with Windows input injection.
 
+In pointer mode, the hook publishes the latest held controls to a pointer
+worker. Release, mode exit, and hint entry clear controls before the next
+tick reads them. An OS event already in flight can still finish. The worker
+uses a timer only while movement or scrolling is held and does not wait for
+Komorebi. Clicks, initial wheel notches, and confirmed hint points run in
+order on the same worker.
+
 For hints, the hook starts a round with a request ID. The navigation
 coordinator publishes an immutable map only after the overlay acknowledges it.
 The hook accepts labels only against a map with the active request ID, and

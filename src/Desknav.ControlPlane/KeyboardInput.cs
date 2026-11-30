@@ -38,8 +38,22 @@ internal readonly record struct ForegroundWindow(nint Handle, bool IsTerminal);
 
 internal readonly record struct KeyboardDecision(bool Swallow, KeyboardCommand? Command = null);
 
+[Flags]
+internal enum PointerControl
+{
+    None = 0,
+    Left = 1, Down = 2, Up = 4, Right = 8,
+    WheelUp = 16, WheelDown = 32, WheelLeft = 64, WheelRight = 128,
+    Slow = 256, Fine = 512,
+    LeftButton = 1024, RightButton = 2048,
+    Movement = Left | Down | Up | Right,
+    Wheel = WheelUp | WheelDown | WheelLeft | WheelRight,
+}
+
 internal abstract record KeyboardCommand
 {
+    internal sealed record Scroll(PointerControl Direction) : KeyboardCommand;
+    internal sealed record Click(bool Right) : KeyboardCommand;
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
     internal sealed record TerminalPrefix(nint Window, KeyboardKey Key) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
@@ -51,8 +65,11 @@ internal abstract record KeyboardCommand
 // carried out after this method returns, not as part of the transition.
 internal sealed class KeyboardInput
 {
-    private readonly Dictionary<int, bool> _held = new();
+    private readonly Dictionary<int, (KeyboardKey Key, bool Swallow)> _held = new();
+    private readonly Dictionary<int, PointerControl> _pointerKeys = new();
     private Mode _mode;
+
+    internal PointerControl PointerHeld { get; private set; }
     private bool _sticky;
     private ForegroundWindow _entryWindow;
     private TargetDiscoveryRequestId? _hintRound;
@@ -68,18 +85,34 @@ internal sealed class KeyboardInput
     {
         var identity = physicalKey ?? (int)key;
         if (!down)
-            return new KeyboardDecision(_held.Remove(identity, out var swallowed) && swallowed);
+        {
+            if (!_held.Remove(identity, out var released))
+                return default;
+            if (!_pointerKeys.Remove(identity, out var control))
+                return new KeyboardDecision(released.Swallow);
 
-        if (_held.TryGetValue(identity, out var alreadySwallowed))
-            return new KeyboardDecision(alreadySwallowed);
+            PointerHeld = PointerControl.None;
+            foreach (var held in _pointerKeys.Values)
+                PointerHeld |= held;
 
-        var decision = Press(key, foreground, label, confirmedHints);
-        _held.Add(identity, decision.Swallow);
+            return control switch
+            {
+                PointerControl.LeftButton => new KeyboardDecision(true, new KeyboardCommand.Click(Right: false)),
+                PointerControl.RightButton => new KeyboardDecision(true, new KeyboardCommand.Click(Right: true)),
+                _ => new KeyboardDecision(true),
+            };
+        }
+
+        if (_held.TryGetValue(identity, out var alreadyHeld))
+            return new KeyboardDecision(alreadyHeld.Swallow);
+
+        var decision = Press(key, identity, foreground, label, confirmedHints);
+        _held.Add(identity, (key, decision.Swallow));
         return decision;
     }
 
     private KeyboardDecision Press(
-        KeyboardKey key, ForegroundWindow foreground, char label, TargetMap? confirmedHints)
+        KeyboardKey key, int identity, ForegroundWindow foreground, char label, TargetMap? confirmedHints)
     {
         if (_mode == Mode.Typing)
         {
@@ -100,18 +133,8 @@ internal sealed class KeyboardInput
         if (_mode == Mode.Hints)
             return SelectHint(label, confirmedHints);
 
-        if (_mode == Mode.PointerPrefix)
-        {
-            if (key == KeyboardKey.CapsLock)
-                return Finish();
-            if (key != KeyboardKey.F)
-                return new KeyboardDecision(true);
-
-            _mode = Mode.Hints;
-            var opening = TargetDiscoveryRequestId.New();
-            _hintRound = opening;
-            return new KeyboardDecision(true, new KeyboardCommand.OpenHints(opening));
-        }
+        if (_mode == Mode.Pointer)
+            return PressPointer(key, identity);
 
         if (key == KeyboardKey.CapsLock)
         {
@@ -131,7 +154,7 @@ internal sealed class KeyboardInput
             KeyboardKey.F => Mode.Focus,
             KeyboardKey.S => Mode.Stack,
             KeyboardKey.W => Mode.Workspace,
-            KeyboardKey.Space => Mode.PointerPrefix,
+            KeyboardKey.Space => Mode.Pointer,
             _ => _mode,
         };
         if (next != _mode)
@@ -163,6 +186,68 @@ internal sealed class KeyboardInput
         }
 
         return new KeyboardDecision(true);
+    }
+
+    private KeyboardDecision PressPointer(KeyboardKey key, int identity)
+    {
+        if (key == KeyboardKey.CapsLock)
+            return Finish();
+
+        var button = key is KeyboardKey.Semicolon or KeyboardKey.Apostrophe;
+        var shift = false;
+        foreach (var held in _held.Values)
+        {
+            if (held.Key is KeyboardKey.LeftAlt or KeyboardKey.RightAlt or KeyboardKey.LeftWin or KeyboardKey.RightWin
+                or KeyboardKey.RightControl || (!button && held.Key == KeyboardKey.LeftControl))
+            {
+                return default;
+            }
+
+            shift |= held.Key is KeyboardKey.LeftShift or KeyboardKey.RightShift;
+        }
+
+        if (key == KeyboardKey.F && !shift)
+        {
+            StopPointer();
+            _mode = Mode.Hints;
+            var opening = TargetDiscoveryRequestId.New();
+            _hintRound = opening;
+            return new KeyboardDecision(true, new KeyboardCommand.OpenHints(opening));
+        }
+
+        if (button && shift)
+            return default;
+
+        var control = key switch
+        {
+            KeyboardKey.H => PointerControl.Left,
+            KeyboardKey.J => PointerControl.Down,
+            KeyboardKey.K => PointerControl.Up,
+            KeyboardKey.L => PointerControl.Right,
+            KeyboardKey.D => PointerControl.Slow,
+            KeyboardKey.S => PointerControl.Fine,
+            KeyboardKey.Comma => PointerControl.WheelUp,
+            KeyboardKey.M => PointerControl.WheelDown,
+            KeyboardKey.U => PointerControl.WheelLeft,
+            KeyboardKey.O => PointerControl.WheelRight,
+            KeyboardKey.Semicolon => PointerControl.LeftButton,
+            KeyboardKey.Apostrophe => PointerControl.RightButton,
+            _ => PointerControl.None,
+        };
+        if (control == PointerControl.None)
+            return new KeyboardDecision(true);
+
+        _pointerKeys.Add(identity, control);
+        PointerHeld |= control;
+        return new KeyboardDecision(true, (control & PointerControl.Wheel) != 0
+            ? new KeyboardCommand.Scroll(control)
+            : null);
+    }
+
+    private void StopPointer()
+    {
+        _pointerKeys.Clear();
+        PointerHeld = PointerControl.None;
     }
 
     private KeyboardDecision CompleteWindowCommand(KeyboardCommand command) =>
@@ -263,6 +348,8 @@ internal sealed class KeyboardInput
 
     private KeyboardDecision Finish(KeyboardCommand? command = null)
     {
+        if (_mode == Mode.Pointer)
+            StopPointer();
         _mode = Mode.Typing;
         _sticky = false;
         _entryWindow = default;
@@ -281,7 +368,7 @@ internal sealed class KeyboardInput
         Resize,
         Workspace,
         Admin,
-        PointerPrefix,
+        Pointer,
         Hints,
     }
 }

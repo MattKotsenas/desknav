@@ -162,6 +162,89 @@ public sealed class KeyboardInputTests
         Assert.False(Tap(keyboard, key).Swallow);
     }
 
+    [Theory]
+    [InlineData((int)KeyboardKey.Escape)]
+    [InlineData((int)KeyboardKey.CapsLock)]
+    [InlineData((int)KeyboardKey.F)]
+    public void LeavingPointerModeStopsHeldMovementAndDoesNotRestartItOnRepeat(int exitKey)
+    {
+        var exit = (KeyboardKey)exitKey;
+        var keyboard = new KeyboardInput();
+        EnterPointer(keyboard);
+        Assert.True(keyboard.Handle(KeyboardKey.H, down: true).Swallow);
+        Assert.Equal(PointerControl.Left, keyboard.PointerHeld);
+
+        Assert.True(Tap(keyboard, exit).Swallow);
+        Assert.Equal(PointerControl.None, keyboard.PointerHeld);
+        Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.H, down: true));
+        Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.H, down: false));
+        Assert.Equal(PointerControl.None, keyboard.PointerHeld);
+    }
+
+    [Fact]
+    public void PointerKeepsOtherDirectionsAndSpeedWhenOneKeyIsReleased()
+    {
+        var keyboard = new KeyboardInput();
+        EnterPointer(keyboard);
+        Assert.True(keyboard.Handle(KeyboardKey.S, down: true).Swallow);
+        Assert.True(keyboard.Handle(KeyboardKey.L, down: true).Swallow);
+        Assert.True(keyboard.Handle(KeyboardKey.K, down: true).Swallow);
+        Assert.Equal(PointerControl.Fine | PointerControl.Right | PointerControl.Up, keyboard.PointerHeld);
+
+        Assert.True(keyboard.Handle(KeyboardKey.L, down: false).Swallow);
+        Assert.Equal(PointerControl.Fine | PointerControl.Up, keyboard.PointerHeld);
+        Assert.True(keyboard.Handle(KeyboardKey.K, down: false).Swallow);
+        Assert.Equal(PointerControl.Fine, keyboard.PointerHeld);
+        Assert.True(keyboard.Handle(KeyboardKey.S, down: false).Swallow);
+        Assert.Equal(PointerControl.None, keyboard.PointerHeld);
+        Assert.True(keyboard.Handle(KeyboardKey.H, down: true).Swallow);
+        Assert.Equal(PointerControl.Left, keyboard.PointerHeld);
+    }
+
+    [Fact]
+    public void PointerWheelStartsOncePerPressAndAButtonTapsOnlyOnRelease()
+    {
+        var keyboard = new KeyboardInput();
+        EnterPointer(keyboard);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.Scroll(PointerControl.WheelLeft)),
+            keyboard.Handle(KeyboardKey.U, down: true));
+        Assert.Equal(PointerControl.WheelLeft, keyboard.PointerHeld);
+        Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.U, down: true));
+        Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.U, down: false));
+        Assert.Equal(PointerControl.None, keyboard.PointerHeld);
+
+        Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.Semicolon, down: true));
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.Click(Right: false)),
+            keyboard.Handle(KeyboardKey.Semicolon, down: false));
+
+        Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.Apostrophe, down: true));
+        Assert.True(Tap(keyboard, KeyboardKey.Escape).Swallow);
+        Assert.Equal(new KeyboardDecision(true), keyboard.Handle(KeyboardKey.Apostrophe, down: false));
+    }
+
+    [Fact]
+    public void PointerDoesNotCaptureAControlChordOrReinterpretItWhenControlIsReleased()
+    {
+        var keyboard = new KeyboardInput();
+        EnterPointer(keyboard);
+        Assert.False(keyboard.Handle(KeyboardKey.LeftControl, down: true).Swallow);
+        Assert.False(keyboard.Handle(KeyboardKey.L, down: true).Swallow);
+        Assert.False(keyboard.Handle(KeyboardKey.LeftControl, down: false).Swallow);
+        Assert.False(keyboard.Handle(KeyboardKey.L, down: true).Swallow);
+        Assert.False(keyboard.Handle(KeyboardKey.L, down: false).Swallow);
+        Assert.Equal(PointerControl.None, keyboard.PointerHeld);
+        Assert.True(keyboard.Handle(KeyboardKey.L, down: true).Swallow);
+        Assert.Equal(PointerControl.Right, keyboard.PointerHeld);
+    }
+
+    private static void EnterPointer(KeyboardInput keyboard)
+    {
+        Assert.False(Tap(keyboard, KeyboardKey.H).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.Space).Swallow);
+        Assert.Equal(PointerControl.None, keyboard.PointerHeld);
+    }
+
     private static KeyboardDecision Tap(
         KeyboardInput keyboard,
         KeyboardKey key,

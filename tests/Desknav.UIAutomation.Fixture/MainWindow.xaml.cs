@@ -16,6 +16,9 @@ public partial class MainWindow : Window
             PreviewKeyUp += (_, e) => SignalKey("up", e.Key);
             PreviewMouseDown += (_, e) => Console.WriteLine($"mouse-down:{e.ChangedButton}");
             PreviewMouseUp += (_, e) => Console.WriteLine($"mouse-up:{e.ChangedButton}");
+            PreviewMouseWheel += (_, e) => Console.WriteLine($"wheel:{e.Delta}");
+            SourceInitialized += (_, _) =>
+                HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(ReportHorizontalWheel);
         }
 
         if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_TAB") == "1")
@@ -29,6 +32,14 @@ public partial class MainWindow : Window
                 }
             };
         }
+    }
+
+    private static nint ReportHorizontalWheel(nint window, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int MouseHorizontalWheel = 0x020E;
+        if (message == MouseHorizontalWheel)
+            Console.WriteLine($"horizontal-wheel:{unchecked((short)(wParam.ToInt64() >> 16))}");
+        return 0;
     }
 
     private static void SignalKey(string direction, System.Windows.Input.Key key)
