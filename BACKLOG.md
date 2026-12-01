@@ -30,5 +30,7 @@ round. Extend the automated fixtures where they can observe the outcome.
 
 Produce a deterministic, versioned artifact whose contents can be verified
 against tested source. The deployment consumer owns process exclusion and
-cutover. Verify startup with a single Desknav hook, ordinary typing, Komorebi
-shortcuts, pointer controls, and hint selection on the deployed artifact.
+cutover. Verify startup, restart, and rollback between distinct artifacts.
+Check that no competing input provider or earlier Desknav process is running,
+then verify ordinary typing, Komorebi shortcuts, pointer controls, and hint
+selection on the deployed artifact.

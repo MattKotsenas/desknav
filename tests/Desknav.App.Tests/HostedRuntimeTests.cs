@@ -29,19 +29,18 @@ public sealed class HostedRuntimeTests
     }
 
     [Fact]
-    public async Task FatalOverlayFailureStopsTheHost()
+    public async Task FatalOverlayFailureReturnsFailureExitCode()
     {
         using var timeout = CreateTimeout();
         var failure = new InvalidOperationException("Unexpected overlay failure.");
         using var host = CreateHost(
             new SingleTargetDiscovery(),
             new FailingOverlayRenderer(failure));
-
-        await host.StartAsync(timeout.Token);
-        OpenHints(host);
-
-        await WaitForShutdownAsync(host, timeout.Token);
         var outcome = host.Services.GetRequiredService<RuntimeOutcome>();
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        using var openHints = lifetime.ApplicationStarted.Register(() => OpenHints(host));
+
+        Assert.Equal(1, await App.RunHostAsync(host).WaitAsync(timeout.Token));
         Assert.Equal(failure.Message, Assert.IsType<InvalidOperationException>(outcome.Failure).Message);
     }
 
