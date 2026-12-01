@@ -90,9 +90,17 @@ internal static class Program
                                     bool Changed() => verb == "focus"
                                         ? GetForegroundWindow() == other
                                         : priorX > otherX ? X(foreground) < X(other) : X(foreground) > X(other);
-                                    var sample = await ObserveAsync(verb, transport, direction, Changed);
-                                    if (block >= 0)
-                                        samples.Add(sample);
+                                    try
+                                    {
+                                        var sample = await ObserveAsync(verb, transport, direction, Changed);
+                                        if (block >= 0)
+                                            samples.Add(sample);
+                                    }
+                                    catch (TimeoutException ex)
+                                    {
+                                        Console.WriteLine($"::warning::{ex.Message} Block {block}, sample {index}; source 0x{foreground:X}, destination 0x{other:X}, actual foreground 0x{GetForegroundWindow():X}; initial tile X {priorX}/{otherX}, actual {X(foreground)}/{X(other)}.");
+                                        throw;
+                                    }
                                     await Task.Delay(85);
                                 }
                             }
@@ -195,7 +203,15 @@ internal static class Program
             await SendAsync(transport, verb, direction);
             return Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         });
-        WaitFor(() => changed() || dispatch.IsFaulted, $"No observed {verb} {direction} via {transport.ToString()}.");
+        try
+        {
+            WaitFor(() => changed() || dispatch.IsFaulted, $"No observed {verb} {direction} via {transport}.");
+        }
+        catch (TimeoutException)
+        {
+            Console.WriteLine($"::warning::{transport} dispatch status on observation timeout: {dispatch.Status}.");
+            throw;
+        }
         var observedMs = Stopwatch.GetElapsedTime(Volatile.Read(ref started)).TotalMilliseconds;
         return new(verb, transport.ToString(), direction, observedMs, await dispatch);
     }

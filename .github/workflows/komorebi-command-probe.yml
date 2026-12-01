@@ -6,6 +6,10 @@ permissions:
   contents: read
 jobs:
   probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -30,8 +34,21 @@ jobs:
           $cli = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Select-Object -First 1
           $env:PATH = "$($cli.DirectoryName);$env:PATH"
           dotnet run --configuration Release --project eng/probes/KomorebiCommands -- $cli.DirectoryName
+      - name: Capture Komorebi failure diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $logs = Get-ChildItem $env:TEMP -Filter 'komorebi_plaintext.log*' | Sort-Object LastWriteTime
+          foreach ($log in $logs) {
+            Copy-Item $log.FullName artifacts/komorebi-command-probe/
+            $tail = Get-Content $log.FullName -Tail 20
+            foreach ($line in $tail) {
+              $escaped = $line.Replace('%', '%25')
+              Write-Output "::notice::$escaped"
+            }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: komorebi-command-probe
+          name: komorebi-command-probe-${{ matrix.trial }}
           path: artifacts/komorebi-command-probe/
