@@ -48,17 +48,6 @@ public partial class MainWindow : Window
                 HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(ReportHorizontalWheel);
         }
 
-        if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_TAB") == "1")
-        {
-            PreviewKeyDown += (_, e) =>
-            {
-                if (e.Key == System.Windows.Input.Key.Tab)
-                {
-                    Console.Out.WriteLine("received-tab");
-                    Console.Out.Flush();
-                }
-            };
-        }
     }
 
     private void AddCallControl(string automationId, string signal)

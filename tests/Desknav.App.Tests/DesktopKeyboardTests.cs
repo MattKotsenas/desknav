@@ -37,7 +37,7 @@ public sealed partial class DesktopOverlayTests
             desktop.TeamsWindow = otherWindow;
 
             using var host = DesknavRuntime
-                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
+                .CreateHostBuilder([], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
                 {
                     services.AddSingleton<KeyboardDesktop>(desktop);
@@ -50,7 +50,7 @@ public sealed partial class DesktopOverlayTests
             await host.StartAsync(token);
             try
             {
-                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                await host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single().Ready.WaitAsync(token);
 
                 await Focus(terminalWindow);
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
@@ -172,7 +172,7 @@ public sealed partial class DesktopOverlayTests
                 await firstClick.Task.WaitAsync(token);
                 Assert.Equal([false], clicks);
                 Tap(window, KeyCode.VcQuote);
-                var service = host.Services.GetRequiredService<SharpHookKeyboardService>();
+                var service = host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single();
 
                 // Signal the host but do not call StopAsync until the hook and
                 // pointer worker have themselves observed ApplicationStopping.
@@ -326,13 +326,13 @@ public sealed partial class DesktopOverlayTests
                 () => System.Windows.Automation.AutomationElement.FromHandle(window).Current.BoundingRectangle,
                 token);
             using var host = DesknavRuntime
-                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], dispatcher)
+                .CreateHostBuilder([], dispatcher)
                 .ConfigureServices((_, services) => services.AddSingleton<KeyboardDesktop>(desktop))
                 .Build();
             await host.StartAsync(token);
             try
             {
-                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                await host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single().Ready.WaitAsync(token);
                 var publication = host.Services.GetRequiredService<KeyboardHintPublication>();
                 var labelsBeforeOpening = await ReadDesktopAsync(
                     () => VisibleText(Environment.ProcessId, fixtureBounds), token);
@@ -352,6 +352,7 @@ public sealed partial class DesktopOverlayTests
                 var shown = await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token);
                 Assert.Contains(label.Label.Value, shown);
                 Assert.Equal(window, GetForegroundWindow());
+                Capture(fixtureBounds, "labels");
 
                 var bounds = label.Target.Bounds;
                 var destination = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
@@ -378,6 +379,19 @@ public sealed partial class DesktopOverlayTests
                 // shortcut event would arrive before this typing sentinel.
                 Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+
+                Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcF);
+                await ObserveAsync(
+                    () => VisibleText(Environment.ProcessId, fixtureBounds).Count > 0,
+                    "The next hint round did not show labels.",
+                    token);
+                Tap(window, KeyCode.VcEscape, KeyCode.VcX);
+                Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+                await ObserveAsync(
+                    () => VisibleText(Environment.ProcessId, fixtureBounds).Count == 0,
+                    "On-screen target labels remained after Escape.",
+                    token);
             }
             finally
             {

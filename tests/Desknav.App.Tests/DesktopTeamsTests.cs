@@ -8,6 +8,7 @@ using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 using SharpHook.Data;
 
@@ -48,7 +49,7 @@ public sealed partial class DesktopOverlayTests
 
             await FocusTeamsFixture(chatWindow, token);
             using var host = DesknavRuntime
-                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
+                .CreateHostBuilder([], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
                 {
                     services.AddSingleton<KeyboardDesktop>(new TeamsKeyboard(chatWindow));
@@ -58,7 +59,7 @@ public sealed partial class DesktopOverlayTests
             await host.StartAsync(token);
             try
             {
-                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                await host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single().Ready.WaitAsync(token);
                 Tap(chatWindow, KeyCode.VcCapsLock, KeyCode.VcX, KeyCode.VcY);
                 Assert.Equal("down:Y", await chat.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("up:Y", await chat.StandardOutput.ReadLineAsync(token));
@@ -119,7 +120,7 @@ public sealed partial class DesktopOverlayTests
             await AssertRefusesChangedRole(editorWindow, "change-join-role", "join-role-changed", "restore-join-role", "join-role-restored");
 
             using var host = DesknavRuntime
-                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
+                .CreateHostBuilder([], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
                 {
                     services.AddSingleton<KeyboardDesktop>(new TeamsKeyboard(prejoinWindow));
@@ -129,7 +130,7 @@ public sealed partial class DesktopOverlayTests
             await host.StartAsync(token);
             try
             {
-                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                await host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single().Ready.WaitAsync(token);
                 Tap(editorWindow, KeyCode.VcCapsLock, KeyCode.VcA, KeyCode.VcJ);
                 Assert.Equal("joined-prejoin", await prejoin.StandardOutput.ReadLineAsync(token));
             }
@@ -179,14 +180,14 @@ public sealed partial class DesktopOverlayTests
                 await ReadDesktopAsync(() => surface.InvokeJoinOrSelectCalendar(calendarWindow, token), token)).Window;
             Assert.True(await ReadDesktopAsync(() => surface.IsSameCalendar(target, token), token));
             using var host = DesknavRuntime
-                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
+                .CreateHostBuilder([], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
                     services.AddSingleton<TeamsCallSurface>(surface))
                 .Build();
             await host.StartAsync(token);
             try
             {
-                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                await host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single().Ready.WaitAsync(token);
                 // Exercise native output with the production hook's policy
                 // of ignoring injected keystrokes, not the scripted input seam.
                 host.Services.GetRequiredService<IRequiredActor<RuntimeGuardian>>().ActorRef

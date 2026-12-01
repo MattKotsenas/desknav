@@ -1,8 +1,3 @@
-using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Text;
-using System.Threading.Channels;
 using System.Windows.Threading;
 
 using Akka.Actor;
@@ -11,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
+using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 using Desknav.UI;
 
@@ -19,553 +15,271 @@ namespace Desknav.App.Tests;
 public sealed class HostedRuntimeTests
 {
     [Fact]
-    public async Task MissingEndpointReturnsUsageExitCode()
+    public async Task LocalShutdownReturnsSuccessfulApplicationExitCode()
     {
-        var exitCode = await App.RunAsync(
-            [],
-            Dispatcher.CurrentDispatcher);
-
-        Assert.Equal(2, exitCode);
-    }
-
-    [Theory]
-    [InlineData("192.0.2.1:1234")]
-    [InlineData("127.0.0.1")]
-    [InlineData("[::1]")]
-    [InlineData("127.0.0.1:0")]
-    public async Task InvalidEndpointReturnsUsageExitCode(string endpoint)
-    {
-        var exitCode = await App.RunAsync(
-            [$"Kanata:Endpoint={endpoint}"],
-            Dispatcher.CurrentDispatcher);
-
-        Assert.Equal(2, exitCode);
-    }
-
-    [Fact]
-    public async Task CleanEofReturnsSuccessfulApplicationExitCode()
-    {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        using var timeout = CreateTimeout();
         using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            new FakeTargetDiscovery(Targets()),
-            new RecordingOverlayRenderer());
+            new SingleTargetDiscovery(),
+            new NoOpOverlayRenderer());
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        using var stop = lifetime.ApplicationStarted.Register(lifetime.StopApplication);
 
-        try
-        {
-            var run = App.RunHostAsync(host);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-
-            client.Close();
-
-            Assert.Equal(0, await run.WaitAsync(timeout.Token));
-        }
-        finally
-        {
-            listener.Stop();
-        }
-    }
-
-    [Fact]
-    public async Task TargetCommandPresentsTargetsAndEscapeHidesThem()
-    {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var renderer = new RecordingOverlayRenderer();
-        using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            new FakeTargetDiscovery(Targets()),
-            renderer);
-
-        try
-        {
-            await host.StartAsync(timeout.Token);
-            var shutdown = host.WaitForShutdownAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
-
-            Assert.False(shutdown.IsCompleted);
-            Assert.False(renderer.TryReadActivation(out _));
-
-            await WriteTargetCommandAsync(writer);
-
-            var visible = Assert.IsType<TargetPresentation.Visible>(
-                await renderer.ReadActivationAsync(timeout.Token));
-            var target = Assert.Single(visible.Map.Targets);
-            Assert.Equal(
-                new PhysicalRect(10, 20, 31, 41),
-                target.Target.Bounds);
-            Assert.False(string.IsNullOrEmpty(target.Label.Value));
-
-            await writer.WriteLineAsync(
-                """{"MessagePush":{"message":["gesture","command","esc"]}}""");
-            await writer.WriteLineAsync(
-                """{"LayerChange":{"new":"base"}}""");
-
-            Assert.IsType<TargetPresentation.Hidden>(
-                await renderer.ReadActivationAsync(timeout.Token));
-
-            client.Close();
-            await shutdown;
-        }
-        finally
-        {
-            listener.Stop();
-        }
+        Assert.Equal(0, await App.RunHostAsync(host).WaitAsync(timeout.Token));
+        Assert.True(lifetime.ApplicationStopped.IsCancellationRequested);
     }
 
     [Fact]
     public async Task FatalOverlayFailureStopsTheHost()
     {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var renderer = new ControllableFailingOverlayRenderer();
+        using var timeout = CreateTimeout();
+        var failure = new InvalidOperationException("Unexpected overlay failure.");
         using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            new FakeTargetDiscovery(Targets()),
-            renderer);
+            new SingleTargetDiscovery(),
+            new FailingOverlayRenderer(failure));
 
-        try
-        {
-            await host.StartAsync(timeout.Token);
-            var shutdown = host.WaitForShutdownAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
+        await host.StartAsync(timeout.Token);
+        OpenHints(host);
 
-            await WriteTargetCommandAsync(writer);
-            await renderer.ActivationStarted.WaitAsync(timeout.Token);
-            renderer.FailActivation();
-
-            await shutdown;
-
-            var outcome = host.Services.GetRequiredService<RuntimeOutcome>();
-            Assert.Equal(
-                "Unexpected overlay failure.",
-                Assert.IsType<InvalidOperationException>(
-                    outcome.Failure).Message);
-        }
-        finally
-        {
-            listener.Stop();
-        }
+        await WaitForShutdownAsync(host, timeout.Token);
+        var outcome = host.Services.GetRequiredService<RuntimeOutcome>();
+        Assert.Equal(failure.Message, Assert.IsType<InvalidOperationException>(outcome.Failure).Message);
     }
 
     [Fact]
     public async Task FatalDiscoveryFailureStopsTheHost()
     {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var discovery = new ControllableFailingTargetDiscovery();
+        using var timeout = CreateTimeout();
+        var failure = new InvalidOperationException("Unexpected discovery failure.");
         using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            discovery,
-            new RecordingOverlayRenderer());
+            new FailingTargetDiscovery(failure),
+            new NoOpOverlayRenderer());
 
-        try
-        {
-            await host.StartAsync(timeout.Token);
-            var shutdown = host.WaitForShutdownAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
+        await host.StartAsync(timeout.Token);
+        OpenHints(host);
 
-            await WriteTargetCommandAsync(writer);
-            await discovery.Started.WaitAsync(timeout.Token);
-            discovery.Fail();
-
-            await shutdown;
-
-            var outcome = host.Services.GetRequiredService<RuntimeOutcome>();
-            Assert.Equal(
-                "Unexpected discovery failure.",
-                Assert.IsType<InvalidOperationException>(
-                    outcome.Failure).Message);
-        }
-        finally
-        {
-            listener.Stop();
-        }
+        await WaitForShutdownAsync(host, timeout.Token);
+        var outcome = host.Services.GetRequiredService<RuntimeOutcome>();
+        Assert.Equal(failure.Message, Assert.IsType<InvalidOperationException>(outcome.Failure).Message);
     }
 
     [Fact]
     public async Task ForcedOverlayStopAttemptsSceneCleanup()
     {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        using var timeout = CreateTimeout();
         var renderer = new BlockingCleanupRenderer();
-        using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            new FakeTargetDiscovery(Targets()),
-            renderer);
+        using var host = CreateHost(new SingleTargetDiscovery(), renderer);
 
         try
         {
             await host.StartAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
-            await WriteTargetCommandAsync(writer);
+            OpenHints(host);
             await renderer.Activated.WaitAsync(timeout.Token);
+            Assert.False(renderer.DisposalStarted.IsCompleted);
 
-            var system = host.Services.GetRequiredService<ActorSystem>();
-            system.ActorSelection("/user/runtime/overlay").Tell(Kill.Instance);
+            host.Services.GetRequiredService<ActorSystem>()
+                .ActorSelection("/user/runtime/overlay").Tell(Kill.Instance);
 
             await renderer.DisposalStarted.WaitAsync(timeout.Token);
             renderer.FinishDisposal();
-            await host.WaitForShutdownAsync(timeout.Token);
+            await WaitForShutdownAsync(host, timeout.Token);
+            Assert.NotNull(host.Services.GetRequiredService<RuntimeOutcome>().Failure);
         }
         finally
         {
             renderer.FinishDisposal();
-            listener.Stop();
         }
     }
 
     [Fact]
     public async Task ForcedDiscoveryStopAttemptsOperationCancellation()
     {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        using var timeout = CreateTimeout();
         var discovery = new BlockingTargetDiscovery();
-        using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            discovery,
-            new RecordingOverlayRenderer());
+        using var host = CreateHost(discovery, new NoOpOverlayRenderer());
 
         try
         {
             await host.StartAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
-            await WriteTargetCommandAsync(writer);
+            OpenHints(host);
             await discovery.Started.WaitAsync(timeout.Token);
+            Assert.False(discovery.CancellationRequested.IsCompleted);
 
-            var system = host.Services.GetRequiredService<ActorSystem>();
-            system
-                .ActorSelection(
-                    "/user/runtime/coordinator/target-discovery")
-                .Tell(Kill.Instance);
+            host.Services.GetRequiredService<ActorSystem>()
+                .ActorSelection("/user/runtime/coordinator/target-discovery").Tell(Kill.Instance);
 
             await discovery.CancellationRequested.WaitAsync(timeout.Token);
-            discovery.FinishCancellation();
-            await host.WaitForShutdownAsync(timeout.Token);
+            discovery.FinishDiscovery();
+            await WaitForShutdownAsync(host, timeout.Token);
+            Assert.NotNull(host.Services.GetRequiredService<RuntimeOutcome>().Failure);
         }
         finally
         {
-            discovery.FinishCancellation();
-            listener.Stop();
+            discovery.FinishDiscovery();
         }
     }
 
     [Fact]
     public async Task HostDoesNotWaitForOverlayCleanup()
     {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        using var timeout = CreateTimeout();
         var renderer = new BlockingCleanupRenderer();
-        using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            new FakeTargetDiscovery(Targets()),
-            renderer);
+        using var host = CreateHost(new SingleTargetDiscovery(), renderer);
 
         try
         {
             await host.StartAsync(timeout.Token);
-            var shutdown = host.WaitForShutdownAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
-
-            await WriteTargetCommandAsync(writer);
+            OpenHints(host);
             await renderer.Activated.WaitAsync(timeout.Token);
-            client.Close();
-            await renderer.DisposalStarted.WaitAsync(timeout.Token);
+            Assert.False(renderer.DisposalStarted.IsCompleted);
 
-            await shutdown.WaitAsync(
-                TimeSpan.FromSeconds(1),
-                TestContext.Current.CancellationToken);
-            Assert.Null(
-                host.Services.GetRequiredService<RuntimeOutcome>().Failure);
+            await RequestCleanShutdownAsync(host, timeout.Token);
+            await renderer.DisposalStarted.WaitAsync(timeout.Token);
         }
         finally
         {
             renderer.FinishDisposal();
-            listener.Stop();
         }
     }
 
     [Fact]
-    public async Task HostDoesNotWaitForDiscoveryCancellation()
+    public async Task HostDoesNotWaitForDiscoveryToUnwind()
     {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        using var timeout = CreateTimeout();
         var discovery = new BlockingTargetDiscovery();
-        using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            discovery,
-            new RecordingOverlayRenderer());
+        using var host = CreateHost(discovery, new NoOpOverlayRenderer());
 
         try
         {
             await host.StartAsync(timeout.Token);
-            var shutdown = host.WaitForShutdownAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
-
-            await WriteTargetCommandAsync(writer);
+            OpenHints(host);
             await discovery.Started.WaitAsync(timeout.Token);
-            client.Close();
-            await discovery.CancellationRequested.WaitAsync(timeout.Token);
+            Assert.False(discovery.CancellationRequested.IsCompleted);
 
-            await shutdown.WaitAsync(
-                TimeSpan.FromSeconds(1),
-                TestContext.Current.CancellationToken);
-            Assert.Null(
-                host.Services.GetRequiredService<RuntimeOutcome>().Failure);
+            await RequestCleanShutdownAsync(host, timeout.Token);
+            await discovery.CancellationRequested.WaitAsync(timeout.Token);
         }
         finally
         {
-            discovery.FinishCancellation();
-            listener.Stop();
+            discovery.FinishDiscovery();
         }
     }
 
     [Fact]
     public async Task HostDoesNotWaitForActivationCleanup()
     {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        using var timeout = CreateTimeout();
         var renderer = new BlockingActivationRenderer();
-        using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            new FakeTargetDiscovery(Targets()),
-            renderer);
+        using var host = CreateHost(new SingleTargetDiscovery(), renderer);
 
         try
         {
             await host.StartAsync(timeout.Token);
-            var shutdown = host.WaitForShutdownAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
-
-            await WriteTargetCommandAsync(writer);
+            OpenHints(host);
             await renderer.ActivationStarted.WaitAsync(timeout.Token);
-            client.Close();
 
-            await shutdown.WaitAsync(
-                TimeSpan.FromSeconds(1),
-                TestContext.Current.CancellationToken);
-            Assert.Null(
-                host.Services.GetRequiredService<RuntimeOutcome>().Failure);
+            await RequestCleanShutdownAsync(host, timeout.Token);
+            Assert.False(renderer.DisposalStarted.IsCompleted);
             renderer.FinishActivation();
             await renderer.DisposalStarted.WaitAsync(timeout.Token);
         }
         finally
         {
-            listener.Stop();
-        }
-    }
-
-    [Fact]
-    public async Task UnrelatedIngressCancellationIsFatal()
-    {
-        using var timeout =
-            new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var parser = new BlockingCancelingFrameParser();
-        using var host = CreateHost(
-            (IPEndPoint)listener.LocalEndpoint,
-            new FakeTargetDiscovery(Targets()),
-            new RecordingOverlayRenderer(),
-            parser);
-
-        try
-        {
-            await host.StartAsync(timeout.Token);
-            using var client =
-                await listener.AcceptTcpClientAsync(timeout.Token);
-            await using var writer = CreateWriter(client);
-            await writer.WriteLineAsync("{}");
-            await parser.Started.WaitAsync(timeout.Token);
-
-            var stop = host.StopAsync(timeout.Token);
-            parser.Fail();
-            var stopFailure = await Record.ExceptionAsync(() => stop);
-            Assert.True(
-                stopFailure is null or OperationCanceledException,
-                stopFailure?.ToString());
-
-            Assert.IsType<OperationCanceledException>(
-                host.Services
-                    .GetRequiredService<RuntimeOutcome>()
-                    .Failure);
-        }
-        finally
-        {
-            listener.Stop();
+            renderer.FinishActivation();
         }
     }
 
     private static IHost CreateHost(
-        IPEndPoint endpoint,
         ITargetDiscovery discovery,
-        IOverlayRenderer renderer,
-        IKanataFrameParser? parser = null) =>
-        DesknavRuntime.CreateHostBuilder(
-                [$"Kanata:Endpoint={endpoint}"],
-                Dispatcher.CurrentDispatcher)
+        IOverlayRenderer renderer) =>
+        DesknavRuntime.CreateHostBuilder([], Dispatcher.CurrentDispatcher)
             .ConfigureServices(
                 (_, services) =>
                 {
-                    services.RemoveAll<ITargetDiscovery>();
-                    services.RemoveAll<IOverlayRenderer>();
-                    services.AddSingleton(discovery);
-                    services.AddSingleton(renderer);
-                    if (parser is not null)
+                    foreach (var descriptor in services.Where(descriptor =>
+                                 descriptor.ServiceType == typeof(IHostedService)
+                                 && (descriptor.ImplementationType == typeof(SharpHookKeyboardService)
+                                     || descriptor.ImplementationType == typeof(KomorebiWindowRules))).ToArray())
                     {
-                        services.RemoveAll<IKanataFrameParser>();
-                        services.AddSingleton(parser);
+                        services.Remove(descriptor);
                     }
+
+                    // The border worker restores Komorebi colours on startup even without input.
+                    services.Replace(ServiceDescriptor.Singleton<KomorebiClient>(
+                        new WindowModeBorderTests.RecordingClient()));
+                    services.Replace(ServiceDescriptor.Singleton(discovery));
+                    services.Replace(ServiceDescriptor.Singleton(renderer));
                 })
             .Build();
 
-    private static StreamWriter CreateWriter(TcpClient client) =>
-        new(
-            client.GetStream(),
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            bufferSize: 1024,
-            leaveOpen: true)
-        {
-            AutoFlush = true,
-        };
-
-    private static async Task WriteTargetCommandAsync(StreamWriter writer)
+    private static void OpenHints(IHost host)
     {
-        await writer.WriteLineAsync(
-            """{"LayerChange":{"new":"command"}}""");
-        await writer.WriteLineAsync(
-            """{"MessagePush":{"message":["gesture","command","spc"]}}""");
-        await writer.WriteLineAsync(
-            """{"LayerChange":{"new":"pointer"}}""");
-        await writer.WriteLineAsync(
-            """{"MessagePush":{"message":["gesture","pointer","f"]}}""");
-        await writer.WriteLineAsync(
-            """{"LayerChange":{"new":"command"}}""");
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        Assert.False(lifetime.ApplicationStopping.IsCancellationRequested);
+
+        host.Services.GetRequiredService<ActorSystem>()
+            .ActorSelection("/user/runtime")
+            .Tell(new KeyboardCommand.OpenHints(TargetDiscoveryRequestId.New()));
     }
 
-    private static DesktopTarget[] Targets() =>
-        [
-            new(
-                TargetId.New(),
-                new PhysicalRect(10, 20, 31, 41)),
-        ];
+    private static Task WaitForShutdownAsync(IHost host, CancellationToken cancellationToken) =>
+        // Keep the watchdog from requesting the shutdown this test is waiting for.
+        host.WaitForShutdownAsync(CancellationToken.None).WaitAsync(cancellationToken);
 
-    private sealed class FakeTargetDiscovery(
-        IReadOnlyCollection<DesktopTarget> targets)
-        : ITargetDiscovery
+    private static async Task RequestCleanShutdownAsync(IHost host, CancellationToken cancellationToken)
     {
-        public Task<TargetDiscoveryResult> DiscoverAsync(
-            CancellationToken cancellationToken) =>
-            Task.FromResult<TargetDiscoveryResult>(
-                new TargetDiscoveryResult.Succeeded([.. targets]));
+        var shutdown = WaitForShutdownAsync(host, cancellationToken);
+        host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        await shutdown.WaitAsync(TimeSpan.FromSeconds(1), cancellationToken);
+        Assert.Null(host.Services.GetRequiredService<RuntimeOutcome>().Failure);
     }
 
-    private sealed class RecordingOverlayRenderer : IOverlayRenderer
+    private static CancellationTokenSource CreateTimeout()
     {
-        private readonly Channel<TargetPresentation> _activations =
-            Channel.CreateUnbounded<TargetPresentation>();
+        var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        return timeout;
+    }
 
+    private sealed class SingleTargetDiscovery : ITargetDiscovery
+    {
+        public Task<TargetDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<TargetDiscoveryResult>(new TargetDiscoveryResult.Succeeded(
+                [new DesktopTarget(TargetId.New(), new PhysicalRect(10, 20, 31, 41))]));
+    }
+
+    private sealed class FailingTargetDiscovery(Exception failure) : ITargetDiscovery
+    {
+        public Task<TargetDiscoveryResult> DiscoverAsync(CancellationToken cancellationToken) =>
+            Task.FromException<TargetDiscoveryResult>(failure);
+    }
+
+    private class NoOpOverlayRenderer : IOverlayRenderer
+    {
         public Task<IPreparedScene> PrepareAsync(
             TargetPresentation presentation,
             CancellationToken cancellationToken) =>
-            Task.FromResult<IPreparedScene>(
-                new PreparedScene(presentation));
+            Task.FromResult<IPreparedScene>(new PreparedScene());
 
-        public Task ActivateAsync(IPreparedScene scene)
-        {
-            var prepared = Assert.IsType<PreparedScene>(scene);
-            Assert.True(_activations.Writer.TryWrite(prepared.Presentation));
-            return Task.CompletedTask;
-        }
-
-        public ValueTask<TargetPresentation> ReadActivationAsync(
-            CancellationToken cancellationToken) =>
-            _activations.Reader.ReadAsync(cancellationToken);
-
-        public bool TryReadActivation(
-            out TargetPresentation? presentation) =>
-            _activations.Reader.TryRead(out presentation);
+        public virtual Task ActivateAsync(IPreparedScene scene) => Task.CompletedTask;
     }
 
-    private sealed class PreparedScene(TargetPresentation presentation)
-        : IPreparedScene
+    private sealed class FailingOverlayRenderer(Exception failure) : NoOpOverlayRenderer
     {
-        public TargetPresentation Presentation { get; } = presentation;
+        public override Task ActivateAsync(IPreparedScene scene) => Task.FromException(failure);
+    }
 
+    private sealed class PreparedScene : IPreparedScene
+    {
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed class ControllableFailingOverlayRenderer
-        : IOverlayRenderer
-    {
-        private readonly TaskCompletionSource<bool> _activationStarted =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _failActivation =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task ActivationStarted => _activationStarted.Task;
-
-        public Task<IPreparedScene> PrepareAsync(
-            TargetPresentation presentation,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IPreparedScene>(
-                new PreparedScene(presentation));
-
-        public async Task ActivateAsync(IPreparedScene scene)
-        {
-            _activationStarted.TrySetResult(true);
-            await _failActivation.Task;
-            throw new InvalidOperationException(
-                "Unexpected overlay failure.");
-        }
-
-        public void FailActivation() =>
-            _failActivation.TrySetResult(true);
     }
 
     private sealed class BlockingCleanupRenderer : IOverlayRenderer
     {
-        private readonly TaskCompletionSource<bool> _activated =
+        private readonly TaskCompletionSource _activated =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _disposalStarted =
+        private readonly TaskCompletionSource _disposalStarted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _finishDisposal =
+        private readonly TaskCompletionSource _finishDisposal =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task Activated => _activated.Task;
@@ -582,33 +296,33 @@ public sealed class HostedRuntimeTests
 
         public Task ActivateAsync(IPreparedScene scene)
         {
-            _activated.TrySetResult(true);
+            _activated.TrySetResult();
             return Task.CompletedTask;
         }
 
         public void FinishDisposal() =>
-            _finishDisposal.TrySetResult(true);
+            _finishDisposal.TrySetResult();
     }
 
     private sealed class BlockingPreparedScene(
-        TaskCompletionSource<bool> disposalStarted,
-        TaskCompletionSource<bool> finishDisposal)
+        TaskCompletionSource disposalStarted,
+        TaskCompletionSource finishDisposal)
         : IPreparedScene
     {
         public async ValueTask DisposeAsync()
         {
-            disposalStarted.TrySetResult(true);
+            disposalStarted.TrySetResult();
             await finishDisposal.Task;
         }
     }
 
     private sealed class BlockingActivationRenderer : IOverlayRenderer
     {
-        private readonly TaskCompletionSource<bool> _activationStarted =
+        private readonly TaskCompletionSource _activationStarted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _finishActivation =
+        private readonly TaskCompletionSource _finishActivation =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _disposalStarted =
+        private readonly TaskCompletionSource _disposalStarted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task ActivationStarted => _activationStarted.Task;
@@ -623,52 +337,32 @@ public sealed class HostedRuntimeTests
 
         public async Task ActivateAsync(IPreparedScene scene)
         {
-            _activationStarted.TrySetResult(true);
+            _activationStarted.TrySetResult();
             await _finishActivation.Task;
         }
 
         public void FinishActivation() =>
-            _finishActivation.TrySetResult(true);
+            _finishActivation.TrySetResult();
     }
 
     private sealed class SignalingPreparedScene(
-        TaskCompletionSource<bool> disposalStarted)
+        TaskCompletionSource disposalStarted)
         : IPreparedScene
     {
         public ValueTask DisposeAsync()
         {
-            disposalStarted.TrySetResult(true);
+            disposalStarted.TrySetResult();
             return ValueTask.CompletedTask;
         }
     }
 
-    private sealed class BlockingCancelingFrameParser : IKanataFrameParser
-    {
-        private readonly TaskCompletionSource<bool> _started =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _fail =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Started => _started.Task;
-
-        public KanataServerFrame Parse(string json)
-        {
-            _started.TrySetResult(true);
-            _fail.Task.GetAwaiter().GetResult();
-            throw new OperationCanceledException(
-                new CancellationToken(canceled: true));
-        }
-
-        public void Fail() => _fail.TrySetResult(true);
-    }
-
     private sealed class BlockingTargetDiscovery : ITargetDiscovery
     {
-        private readonly TaskCompletionSource<bool> _started =
+        private readonly TaskCompletionSource _started =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _cancellationRequested =
+        private readonly TaskCompletionSource _cancellationRequested =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _finishCancellation =
+        private readonly TaskCompletionSource _finishDiscovery =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task Started => _started.Task;
@@ -679,38 +373,16 @@ public sealed class HostedRuntimeTests
         public async Task<TargetDiscoveryResult> DiscoverAsync(
             CancellationToken cancellationToken)
         {
-            _started.TrySetResult(true);
             using var registration = cancellationToken.Register(
-                () => _cancellationRequested.TrySetResult(true));
-            await _finishCancellation.Task;
+                () => _cancellationRequested.TrySetResult());
+            _started.TrySetResult();
+            await _finishDiscovery.Task;
             cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidOperationException(
                 "Discovery completed without cancellation.");
         }
 
-        public void FinishCancellation() =>
-            _finishCancellation.TrySetResult(true);
-    }
-
-    private sealed class ControllableFailingTargetDiscovery
-        : ITargetDiscovery
-    {
-        private readonly TaskCompletionSource<bool> _started =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<bool> _fail =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Started => _started.Task;
-
-        public async Task<TargetDiscoveryResult> DiscoverAsync(
-            CancellationToken cancellationToken)
-        {
-            _started.TrySetResult(true);
-            await _fail.Task;
-            throw new InvalidOperationException(
-                "Unexpected discovery failure.");
-        }
-
-        public void Fail() => _fail.TrySetResult(true);
+        public void FinishDiscovery() =>
+            _finishDiscovery.TrySetResult();
     }
 }

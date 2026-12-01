@@ -9,34 +9,6 @@ public sealed class ValueObjectTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void FrameSequenceRequiresPositiveValue(long value)
-    {
-        var exception = Assert.Throws<ValueObjectValidationException>(
-            () => KanataFrameSequence.From(value));
-
-        Assert.Contains(
-            "positive",
-            exception.Message,
-            StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void WorkflowGenerationRequiresPositiveValue(long value)
-    {
-        var exception = Assert.Throws<ValueObjectValidationException>(
-            () => WorkflowGeneration.From(value));
-
-        Assert.Contains(
-            "positive",
-            exception.Message,
-            StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
     public void PresentationRevisionRequiresPositiveValue(long value)
     {
         var exception = Assert.Throws<ValueObjectValidationException>(
@@ -165,7 +137,6 @@ public sealed class ValueObjectTests
     [Fact]
     public void GeneratedIdentifiersAreNonEmpty()
     {
-        Assert.NotEqual(Guid.Empty, KanataConnectionId.New().Value);
         Assert.NotEqual(Guid.Empty, TargetDiscoveryRequestId.New().Value);
         Assert.NotEqual(Guid.Empty, TargetId.New().Value);
     }

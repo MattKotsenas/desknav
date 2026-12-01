@@ -1,10 +1,8 @@
 # desknav
 
 desknav is a keyboard-first Windows desktop navigation system. The repository
-provides a native Kanata pointer layer and tested boundary components for
-translating stock-Kanata TCP input into control-plane work. Its architecture
-defines the Desknav UI, Komorebi, and UI Automation boundaries that compose
-the complete system.
+uses one global keyboard hook through SharpHook for shortcuts, pointer
+control, and target hints. Komorebi remains the window manager.
 
 ## Repository guide
 
@@ -15,40 +13,18 @@ the complete system.
 - [CONTRIBUTING.md](CONTRIBUTING.md) defines contribution practices,
   verification, and pull-request requirements.
 
-## Run the target overlay
+## Run Desknav
 
-Start stock Kanata with its TCP server bound to loopback:
-
-```powershell
-kanata --cfg src\Desknav.Kanata\desknav.kbd --port 127.0.0.1:5829
-```
-
-In another terminal, start Desknav against that endpoint:
+Keep Komorebi running and put `komorebic.exe` on PATH. Stop other keyboard
+remappers, pointer tools, and desktop automation that handles the same
+shortcuts or rules. In a PowerShell window, run:
 
 ```powershell
-dotnet run --project src\Desknav.App -- Kanata:Endpoint=127.0.0.1:5829
+dotnet run --project src\Desknav.App
 ```
 
-`CAP Space f` discovers the foreground window's eligible controls and displays
-their labels. Escape hides the overlay. Labels are display-only; Desknav does
-not accept label input or perform actions. Press Ctrl+C, or stop Kanata, to
-exit Desknav.
-
-## Try the Windows keyboard hook
-
-Keep Komorebi running and make sure `komorebic.exe` is on PATH. Stop
-EventListeners, Kanata, and Mousemaster through their service manager so they
-don't restart while Desknav is running. Keep the old configuration for
-rollback. In a PowerShell window, run:
-
-```powershell
-dotnet run --project src\Desknav.App -- Keyboard:UseSharpHook=true
-```
-
-This selects SharpHook instead of Kanata ingress. With `komorebic.exe` on
-PATH, use Caps for one-shot window commands or tap Caps twice for sticky
-window mode. The focus, move, stack, resize, and workspace bindings use the
-existing keys. Desknav can send the existing key sequences for Windows
+Tap Caps for one-shot window commands or twice for sticky window mode. The
+focus, move, stack, resize, and workspace bindings use the existing keys. Desknav can send the existing key sequences for Windows
 Terminal (psmux), Edge, Teams, and CodeFlow if the original window is still
 foreground. It won't send a sequence that requires its own modifiers while
 you're holding a modifier. In Teams, `Caps → x` can invoke the hang-up button
@@ -74,22 +50,20 @@ dismisses the overlay without clicking. Escape or Caps leaves pointer mode.
 `Caps → a → o` play your local `hiyo.wav` and `horns.wav`. For sound parity,
 copy those two files once from your old EventListeners `Sounds` folder to
 `%LOCALAPPDATA%\Desknav\Sounds`. Desknav doesn't read the old installation.
-On the SharpHook path, Desknav also colours the Komorebi border during window
-mode, places new Teams windows, and dismisses the native Serena Dashboard.
+Desknav also colours the Komorebi border during window mode, places new
+Teams windows, and dismisses the native Serena Dashboard.
 
-For the first run, verify ordinary typing, one window shortcut, and a hint
+On the first run, verify ordinary typing, one window shortcut, and a hint
 followed by a separate click. Try real Teams and psmux in your usual workflow,
 and check pointer feel and process CPU after leaving Desknav idle with the
-hints dismissed. Grid hints are not available, and the Kanata-backed overlay
-remains the default.
+hints dismissed.
 
-To roll back, press Escape to leave capture, then Ctrl+C in the launching
-console. If the hook is unresponsive, end Desknav in Task Manager. Confirm
-Desknav has exited before restarting Mousemaster, Kanata, and EventListeners
-in that order. Komorebi stays running. If you stopped Desknav while Komorebi
-was paused, or forced Desknav to exit, the green border may remain. Resume
-Komorebi if needed, then run `komorebic replace-configuration` with the path
-to your current `komorebi.json` to restore the theme.
+To stop Desknav, press Escape to leave capture, then Ctrl+C in the launching
+console. If the hook is unresponsive, end Desknav in Task Manager. Leave
+Komorebi running. If the green border remains after a forced exit or a
+shutdown while Komorebi was paused, resume Komorebi and run
+`komorebic replace-configuration` with the path to your current
+`komorebi.json` to restore the theme.
 
 ## Inspect UI Automation targets
 
