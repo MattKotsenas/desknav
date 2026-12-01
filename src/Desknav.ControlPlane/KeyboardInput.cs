@@ -33,6 +33,7 @@ internal enum KeyboardKey
     Comma = 0xBC,
     Minus = 0xBD,
     Period = 0xBE,
+    Slash = 0xBF,
     OpenBracket = 0xDB,
     Backslash = 0xDC,
     CloseBracket = 0xDD,
@@ -40,6 +41,7 @@ internal enum KeyboardKey
 }
 
 internal enum DesktopApp { Other, Terminal, Edge, Teams, CodeFlow }
+internal enum DesktopSound { Hiyo, Horns }
 
 [Flags]
 internal enum ShortcutModifiers { None = 0, Control = 1, Alt = 2, Shift = 4 }
@@ -69,6 +71,8 @@ internal abstract record KeyboardCommand
     internal sealed record JoinTeamsCall(nint EntryWindow) : KeyboardCommand;
     internal sealed record LeaveTeamsCall : KeyboardCommand;
     internal sealed record ReacquireWindows : KeyboardCommand;
+    internal sealed record PlaySound(DesktopSound Sound) : KeyboardCommand;
+    internal sealed record OpenKeymap : KeyboardCommand;
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
     internal sealed record AppShortcut(nint Window, ShortcutChord First, params ImmutableArray<ShortcutChord> Remaining) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
@@ -83,6 +87,8 @@ internal sealed class KeyboardInput
     private readonly Dictionary<int, (KeyboardKey Key, bool Swallow)> _held = new();
     private readonly Dictionary<int, PointerControl> _pointerKeys = new();
     private Mode _mode;
+
+    internal bool InWindowMode => _mode is not (Mode.Typing or Mode.Pointer or Mode.Hints);
 
     internal PointerControl PointerHeld { get; private set; }
     private bool _sticky;
@@ -183,6 +189,8 @@ internal sealed class KeyboardInput
         {
             if (key == KeyboardKey.Tab)
                 return CompleteWindowCommand(new KeyboardCommand.Komorebi("focus-last-workspace"));
+            if (key == KeyboardKey.Slash)
+                return CompleteWindowCommand(new KeyboardCommand.OpenKeymap());
             if (key is KeyboardKey.Left or KeyboardKey.Down or KeyboardKey.Up or KeyboardKey.Right)
             {
                 if (!_sticky)
@@ -197,6 +205,10 @@ internal sealed class KeyboardInput
                 return CompleteWindowCommand(new KeyboardCommand.JoinTeamsCall(_entryWindow.Handle));
             if (key == KeyboardKey.R)
                 return CompleteWindowCommand(new KeyboardCommand.ReacquireWindows());
+            if (key == KeyboardKey.H)
+                return CompleteWindowCommand(new KeyboardCommand.PlaySound(DesktopSound.Hiyo));
+            if (key == KeyboardKey.O)
+                return CompleteWindowCommand(new KeyboardCommand.PlaySound(DesktopSound.Horns));
         }
 
         if (KomorebiBinding(key) is { } command)

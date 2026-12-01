@@ -355,8 +355,12 @@ public sealed partial class DesktopOverlayTests
 
         internal override async Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
         {
-            switch (Assert.Single(arguments))
+            switch (arguments[0])
             {
+                case "border-colour":
+                case "subscribe-pipe":
+                case "unsubscribe-pipe":
+                    return "";
                 case "state":
                     ReadingState.TrySetResult();
                     await FinishState.Task.WaitAsync(cancellationToken);

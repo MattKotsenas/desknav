@@ -40,6 +40,11 @@ internal static class DesknavRuntime
                         services.AddSingleton<KeyboardDesktop>();
                         services.AddSingleton<TeamsCallSurface>();
                         services.AddSingleton<KomorebiClient>();
+                        services.AddSingleton(provider => new KomorebiEventReader(
+                            provider.GetRequiredService<KomorebiClient>(),
+                            provider.GetRequiredService<ILogger<KomorebiEventReader>>()));
+                        services.AddSingleton<LocalDesktopActions>();
+                        services.AddSingleton<WindowModeBorder>();
                         services.AddSingleton(provider => new WindowReacquisition(
                             provider.GetRequiredService<KomorebiClient>(),
                             provider.GetRequiredService<ILogger<WindowReacquisition>>()));
@@ -89,9 +94,15 @@ internal static class DesknavRuntime
                                 });
                         });
                     if (useSharpHook)
+                    {
+                        services.AddHostedService(provider => provider.GetRequiredService<WindowModeBorder>());
+                        services.AddHostedService<KomorebiWindowRules>();
                         services.AddHostedService(provider => provider.GetRequiredService<SharpHookKeyboardService>());
+                    }
                     else
+                    {
                         services.AddHostedService<KanataIngressService>();
+                    }
                 });
     }
 }
