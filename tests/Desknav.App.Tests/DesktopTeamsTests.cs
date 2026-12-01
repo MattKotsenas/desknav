@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Windows.Threading;
 
+using Akka.Actor;
+using Akka.Hosting;
+
 using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 
@@ -24,9 +27,9 @@ public sealed partial class DesktopOverlayTests
 
         try
         {
-            _ = await ReadWindow(first);
-            _ = await ReadWindow(second);
-            var chatWindow = await ReadWindow(chat);
+            _ = await ReadTeamsFixtureWindow(first, token);
+            _ = await ReadTeamsFixtureWindow(second, token);
+            var chatWindow = await ReadTeamsFixtureWindow(chat, token);
             var surface = new FixtureCalls(first, second);
             var ambiguous = await ReadDesktopAsync(() => surface.TryHangUp(token), token);
             Assert.Equal(HangUpResult.Ambiguous, ambiguous);
@@ -43,8 +46,7 @@ public sealed partial class DesktopOverlayTests
             Assert.Equal(0, firstBaseline.Menus + secondBaseline.Menus);
             await StopAsync(second);
 
-            _ = SetForegroundWindow(chatWindow);
-            await ObserveAsync(() => GetForegroundWindow() == chatWindow, "The chat fixture did not take focus.", token);
+            await FocusTeamsFixture(chatWindow, token);
             using var host = DesknavRuntime
                 .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
@@ -94,15 +96,143 @@ public sealed partial class DesktopOverlayTests
             return (int.Parse(fields[1], System.Globalization.CultureInfo.InvariantCulture),
                 int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture));
         }
+    }
 
-        async Task<nint> ReadWindow(Process fixture)
+    [DesktopFact]
+    public async Task TeamsJoinShortcutInvokesTheUniquePrejoinFromAnotherApp()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        using var prejoin = Start("Desknav.UIAutomation.Fixture", "prejoin", reportKeys: true);
+        using var editor = Start("Desknav.UIAutomation.Fixture", reportKeys: true);
+
+        try
         {
-            var ready = await fixture.StandardOutput.ReadLineAsync(token);
-            var window = fixture.MainWindowHandle;
-            Assert.NotEqual(nint.Zero, window);
-            Assert.Equal($"{window.ToInt64()} {fixture.Id}", ready);
-            return window;
+            var prejoinWindow = await ReadTeamsFixtureWindow(prejoin, token);
+            var editorWindow = await ReadTeamsFixtureWindow(editor, token);
+            await FocusTeamsFixture(editorWindow, token);
+
+            // These changes happen after reading the first prejoin window.
+            // Neither an extra button nor a repurposed button gives permission to join.
+            await AssertRefusesChangedRole(editorWindow, "add-join-role", "join-role-added", "remove-join-role", "join-role-removed");
+            await AssertRefusesChangedRole(editorWindow, "change-join-role", "join-role-changed", "restore-join-role", "join-role-restored");
+
+            using var host = DesknavRuntime
+                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
+                .ConfigureServices((_, services) =>
+                {
+                    services.AddSingleton<KeyboardDesktop>(new TeamsKeyboard(prejoinWindow));
+                    services.AddSingleton<TeamsCallSurface>(new FixtureCalls(prejoin));
+                })
+                .Build();
+            await host.StartAsync(token);
+            try
+            {
+                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                Tap(editorWindow, KeyCode.VcCapsLock, KeyCode.VcA, KeyCode.VcJ);
+                Assert.Equal("joined-prejoin", await prejoin.StandardOutput.ReadLineAsync(token));
+            }
+            finally
+            {
+                await host.StopAsync();
+            }
         }
+        finally
+        {
+            await StopAsync(editor);
+            await StopAsync(prejoin);
+        }
+
+        async Task AssertRefusesChangedRole(nint editorWindow, string change, string changed, string undo, string undone)
+        {
+            var changing = new FixtureCalls(prejoin)
+            {
+                AfterEnumeration = () =>
+                {
+                    prejoin.StandardInput.WriteLine(change);
+                    Assert.Equal(changed,
+                        prejoin.StandardOutput.ReadLineAsync(token).AsTask().GetAwaiter().GetResult());
+                },
+            };
+            var decision = await ReadDesktopAsync(() => changing.InvokeJoinOrSelectCalendar(editorWindow, token), token);
+            Assert.IsType<TeamsJoinDecision.Refuse>(decision);
+            await prejoin.StandardInput.WriteLineAsync(undo.AsMemory(), token);
+            Assert.Equal(undone, await prejoin.StandardOutput.ReadLineAsync(token));
+        }
+    }
+
+    [DesktopFact]
+    public async Task TeamsJoinDelegatesMultipleCalendarRowsToTheFocusedCalendar()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(40));
+        var token = timeout.Token;
+        using var calendar = Start("Desknav.UIAutomation.Fixture", "calendar", reportKeys: true);
+
+        try
+        {
+            var calendarWindow = await ReadTeamsFixtureWindow(calendar, token);
+            await FocusTeamsFixture(calendarWindow, token);
+            var surface = new FixtureCalls(calendar);
+            var target = Assert.IsType<TeamsJoinDecision.UseCalendarSelection>(
+                await ReadDesktopAsync(() => surface.InvokeJoinOrSelectCalendar(calendarWindow, token), token)).Window;
+            Assert.True(await ReadDesktopAsync(() => surface.IsSameCalendar(target, token), token));
+            using var host = DesknavRuntime
+                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
+                .ConfigureServices((_, services) =>
+                    services.AddSingleton<TeamsCallSurface>(surface))
+                .Build();
+            await host.StartAsync(token);
+            try
+            {
+                await host.Services.GetRequiredService<SharpHookKeyboardService>().Ready.WaitAsync(token);
+                // Exercise native output with the production hook's policy
+                // of ignoring injected keystrokes, not the scripted input seam.
+                host.Services.GetRequiredService<IRequiredActor<RuntimeGuardian>>().ActorRef
+                    .Tell(new KeyboardCommand.JoinTeamsCall(calendarWindow));
+                foreach (var expected in new[] { "down:LeftCtrl", "down:J", "up:J", "up:LeftCtrl" })
+                    Assert.Equal(expected, await calendar.StandardOutput.ReadLineAsync(token));
+
+                await calendar.StandardInput.WriteLineAsync("call-title:Chat | Fixture Teams".AsMemory(), token);
+                Assert.Equal("call-title-updated", await calendar.StandardOutput.ReadLineAsync(token));
+                Assert.Equal(calendarWindow, calendar.MainWindowHandle);
+                await FocusTeamsFixture(calendarWindow, token);
+                await TeamsCallActor.JoinCalendarSelection(surface, new KeyboardDesktop(), target, calendarWindow, token);
+                Tap(calendarWindow, KeyCode.VcY);
+                Assert.Equal("down:Y", await calendar.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("up:Y", await calendar.StandardOutput.ReadLineAsync(token));
+
+                // Model the budget expiring during the final foreground read.
+                var late = new LateForeground(calendarWindow);
+                Assert.False(late.SendShortcut(new KeyboardCommand.AppShortcut(calendarWindow,
+                    new(KeyboardKey.J, ShortcutModifiers.Control)), token, () => !late.BudgetExpired));
+                Assert.True(late.BudgetExpired);
+            }
+            finally
+            {
+                await host.StopAsync();
+            }
+        }
+        finally
+        {
+            await StopAsync(calendar);
+        }
+    }
+
+    private static Task FocusTeamsFixture(nint window, CancellationToken token)
+    {
+        _ = SetForegroundWindow(window);
+        return ObserveAsync(() => GetForegroundWindow() == window, "The Teams fixture did not take focus.", token);
+    }
+
+    private static async Task<nint> ReadTeamsFixtureWindow(Process fixture, CancellationToken token)
+    {
+        var ready = await fixture.StandardOutput.ReadLineAsync(token);
+        var window = fixture.MainWindowHandle;
+        Assert.NotEqual(nint.Zero, window);
+        Assert.Equal($"{window.ToInt64()} {fixture.Id}", ready);
+        return window;
     }
 
     private sealed class TeamsKeyboard(nint chatWindow) : KeyboardDesktop
@@ -113,9 +243,26 @@ public sealed partial class DesktopOverlayTests
             window == chatWindow ? DesktopApp.Teams : DesktopApp.Other;
     }
 
+    private sealed class LateForeground(nint window) : KeyboardDesktop
+    {
+        internal bool BudgetExpired { get; private set; }
+
+        internal override nint ForegroundHandle()
+        {
+            BudgetExpired = true;
+            return window;
+        }
+    }
+
     private sealed class FixtureCalls(params Process[] fixtures) : TeamsCallSurface
     {
-        internal override IEnumerable<int> TeamsProcessIds() =>
-            fixtures.Where(static fixture => !fixture.HasExited).Select(static fixture => fixture.Id);
+        internal Action? AfterEnumeration { get; init; }
+
+        internal override IEnumerable<int> TeamsProcessIds()
+        {
+            foreach (var fixture in fixtures.Where(static fixture => !fixture.HasExited))
+                yield return fixture.Id;
+            AfterEnumeration?.Invoke();
+        }
     }
 }

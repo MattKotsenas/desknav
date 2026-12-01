@@ -273,6 +273,20 @@ public sealed class KeyboardInputTests
         Assert.False(Tap(keyboard, KeyboardKey.X, other).Swallow);
     }
 
+    [Fact]
+    public void AdminJoinUsesEntryWindowThenImmediatelyReturnsToTyping()
+    {
+        var keyboard = new KeyboardInput();
+        var entry = new ForegroundWindow(1, DesktopApp.Other);
+        Assert.Null(Tap(keyboard, KeyboardKey.J, entry).Command);
+
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, entry).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.A).Swallow);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.JoinTeamsCall(entry.Handle)),
+            Tap(keyboard, KeyboardKey.J, new ForegroundWindow(2, DesktopApp.Teams)));
+        Assert.False(Tap(keyboard, KeyboardKey.J).Swallow);
+    }
+
     private static KeyboardDecision Tap(
         KeyboardInput keyboard,
         KeyboardKey key,

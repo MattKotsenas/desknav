@@ -4,8 +4,8 @@ using System.Windows.Automation;
 
 namespace Desknav.App.DesktopRules;
 
-/// <summary>Invokes the actual hang-up control, including in a background call monitor.</summary>
-internal class TeamsCallSurface
+/// <summary>Reads and invokes Teams call controls through Windows UI Automation.</summary>
+internal partial class TeamsCallSurface
 {
     private const string HangUpId = "hangup-button";
     private static readonly Condition HangUpControl = new PropertyCondition(AutomationElement.AutomationIdProperty, HangUpId);
@@ -17,27 +17,21 @@ internal class TeamsCallSurface
         string? meetingTitle = null;
         try
         {
-            foreach (var pid in TeamsProcessIds())
+            foreach (var window in TeamsWindows(cancellationToken))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var byProcess = new PropertyCondition(AutomationElement.ProcessIdProperty, pid);
-                foreach (AutomationElement window in AutomationElement.RootElement.FindAll(TreeScope.Children, byProcess))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var control = window.FindFirst(TreeScope.Descendants, HangUpControl);
-                    if (control is null)
-                        continue;
+                var control = window.FindFirst(TreeScope.Descendants, HangUpControl);
+                if (control is null)
+                    continue;
 
-                    var title = window.Current.Name;
-                    // Teams can expose a call in both its meeting window and its
-                    // call monitor. The legacy rule treats matching titles as one call.
-                    if (meetingTitle is not null && !string.Equals(meetingTitle, title, StringComparison.Ordinal))
-                        return HangUpResult.Ambiguous;
-                    meetingTitle = title;
+                var title = window.Current.Name;
+                // Teams can expose a call in both its meeting window and its
+                // call monitor. The legacy rule treats matching titles as one call.
+                if (meetingTitle is not null && !string.Equals(meetingTitle, title, StringComparison.Ordinal))
+                    return HangUpResult.Ambiguous;
+                meetingTitle = title;
 
-                    if (selected is null && control.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern))
-                        selected = (InvokePattern)pattern;
-                }
+                if (selected is null && control.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern))
+                    selected = (InvokePattern)pattern;
             }
         }
         catch (Exception error) when (error is ElementNotAvailableException or COMException)
@@ -53,6 +47,20 @@ internal class TeamsCallSurface
         cancellationToken.ThrowIfCancellationRequested();
         selected.Invoke();
         return HangUpResult.Invoked;
+    }
+
+    private IEnumerable<AutomationElement> TeamsWindows(CancellationToken cancellationToken)
+    {
+        foreach (var pid in TeamsProcessIds())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var byProcess = new PropertyCondition(AutomationElement.ProcessIdProperty, pid);
+            foreach (AutomationElement window in AutomationElement.RootElement.FindAll(TreeScope.Children, byProcess))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return window;
+            }
+        }
     }
 
     internal virtual IEnumerable<int> TeamsProcessIds()
