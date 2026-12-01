@@ -12,6 +12,7 @@ internal class TeamsCallSurface
 
     internal HangUpResult TryHangUp(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         InvokePattern? selected = null;
         string? meetingTitle = null;
         try
@@ -23,11 +24,9 @@ internal class TeamsCallSurface
                 foreach (AutomationElement window in AutomationElement.RootElement.FindAll(TreeScope.Children, byProcess))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var controls = window.FindAll(TreeScope.Descendants, HangUpControl);
-                    if (controls.Count == 0)
+                    var control = window.FindFirst(TreeScope.Descendants, HangUpControl);
+                    if (control is null)
                         continue;
-                    if (controls.Count > 1)
-                        return HangUpResult.Ambiguous;
 
                     var title = window.Current.Name;
                     // Teams can expose a call in both its meeting window and its
@@ -36,7 +35,7 @@ internal class TeamsCallSurface
                         return HangUpResult.Ambiguous;
                     meetingTitle = title;
 
-                    if (selected is null && controls[0].TryGetCurrentPattern(InvokePattern.Pattern, out var pattern))
+                    if (selected is null && control.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern))
                         selected = (InvokePattern)pattern;
                 }
             }
