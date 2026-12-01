@@ -7,6 +7,8 @@ using Desknav.App.DesktopRules;
 
 internal static class Program
 {
+    private enum Transport { Cli, WriteAndClose, WaitForEof }
+
     private static readonly KomorebiClient Cli = new();
     private static readonly UnixDomainSocketEndPoint Endpoint = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "komorebi", "komorebi.sock"));
@@ -73,8 +75,9 @@ internal static class Program
                         // Balance transport and direction; pair adjacent observations of each transport.
                         for (var block = -3; block < 40; block++)
                         {
-                            var directFirst = random.Next(2) == 0;
-                            foreach (var direct in new[] { directFirst, !directFirst })
+                            var transports = Enum.GetValues<Transport>();
+                            random.Shuffle(transports.AsSpan());
+                            foreach (var transport in transports)
                             {
                                 for (var index = 0; index < 2; index++)
                                 {
@@ -87,7 +90,7 @@ internal static class Program
                                     bool Changed() => verb == "focus"
                                         ? GetForegroundWindow() == other
                                         : priorX > otherX ? X(foreground) < X(other) : X(foreground) > X(other);
-                                    var sample = await ObserveAsync(verb, direct, direction, Changed);
+                                    var sample = await ObserveAsync(verb, transport, direction, Changed);
                                     if (block >= 0)
                                         samples.Add(sample);
                                     await Task.Delay(85);
@@ -96,7 +99,7 @@ internal static class Program
                         }
                     }
 
-                    foreach (var direct in new[] { false, true })
+                    foreach (var transport in Enum.GetValues<Transport>())
                     {
                         var passed = 0;
                         for (var i = 0; i < 24; i++)
@@ -108,22 +111,22 @@ internal static class Program
                             var outward = otherWasLeft ? "right" : "left";
                             // Move would be a no-op without focus first. No observation barrier
                             // between commands: await transport completion, as the actor does.
-                            await SendAsync(direct, "focus", inward);
-                            await SendAsync(direct, "move", outward);
+                            await SendAsync(transport, "focus", inward);
+                            await SendAsync(transport, "move", outward);
                             bool Applied() => GetForegroundWindow() == other
                                 && (otherWasLeft ? X(other) > X(from) : X(other) < X(from));
                             try
                             {
-                                WaitFor(Applied, $"Observed wrong result after a rapid {Transport(direct)} focus/move pair #{i + 1}.");
+                                WaitFor(Applied, $"Observed wrong result after a rapid {transport} focus/move pair #{i + 1}.");
                                 passed++;
                             }
                             catch (TimeoutException ex)
                             {
-                                Console.WriteLine($"::warning::{ex.Message}");
-                                break;
+                                if (passed == i)
+                                    Console.WriteLine($"::warning::{ex.Message} Focus correct: {GetForegroundWindow() == other}; tiles swapped: {(otherWasLeft ? X(other) > X(from) : X(other) < X(from))}.");
                             }
                         }
-                        checks[$"{Transport(direct)} rapid pairs before first failure"] = $"{passed}/24";
+                        checks[$"{transport} rapid pairs"] = $"{passed}/24";
                     }
                 }
                 finally
@@ -134,7 +137,7 @@ internal static class Program
 
             try
             {
-                await SendAsync(true, "focus", "left");
+                await SendAsync(Transport.WaitForEof, "focus", "left");
                 throw new InvalidOperationException("Direct send succeeded with Komorebi stopped.");
             }
             catch (SocketException ex)
@@ -149,7 +152,7 @@ internal static class Program
                 var from = GetForegroundWindow();
                 var other = Other(windows, from);
                 var direction = X(from) < X(other) ? "right" : "left";
-                await ObserveAsync("focus", true, direction, () => GetForegroundWindow() == other);
+                await ObserveAsync("focus", Transport.WaitForEof, direction, () => GetForegroundWindow() == other);
                 checks["Direct after restart"] = "Observed expected focus change";
             }
             finally
@@ -178,24 +181,24 @@ internal static class Program
         }
     }
 
-    private static async Task<Sample> ObserveAsync(string verb, bool direct, string direction, Func<bool> changed)
+    private static async Task<Sample> ObserveAsync(string verb, Transport transport, string direction, Func<bool> changed)
     {
         Require(!changed(), "The expected result was present before dispatch.");
         long started = 0;
         var dispatch = Task.Run(async () =>
         {
             Volatile.Write(ref started, Stopwatch.GetTimestamp());
-            await SendAsync(direct, verb, direction);
+            await SendAsync(transport, verb, direction);
             return Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         });
-        WaitFor(() => changed() || dispatch.IsFaulted, $"No observed {verb} {direction} via {Transport(direct)}.");
+        WaitFor(() => changed() || dispatch.IsFaulted, $"No observed {verb} {direction} via {transport.ToString()}.");
         var observedMs = Stopwatch.GetElapsedTime(Volatile.Read(ref started)).TotalMilliseconds;
-        return new(verb, Transport(direct), direction, observedMs, await dispatch);
+        return new(verb, transport.ToString(), direction, observedMs, await dispatch);
     }
 
-    private static async Task SendAsync(bool direct, string verb, string direction)
+    private static async Task SendAsync(Transport transport, string verb, string direction)
     {
-        if (!direct)
+        if (transport == Transport.Cli)
         {
             await Cli.RunAsync(CancellationToken.None, verb, direction);
             return;
@@ -215,7 +218,14 @@ internal static class Program
             Require(count != 0, "Socket closed while sending a command.");
             sent += count;
         }
-        // The upstream one-shot client closes immediately after writing the JSON.
+        if (transport == Transport.WaitForEof)
+        {
+            // Use the upstream query's half-close/read framing without assuming
+            // EOF means Komorebi applied a command. EOF only ends this connection.
+            socket.Shutdown(SocketShutdown.Send);
+            Require(await socket.ReceiveAsync(new byte[1].AsMemory(), SocketFlags.None, deadline.Token) == 0,
+                "Unexpected reply to a focus/move command.");
+        }
     }
 
     private static async Task<Process> StartAsync(string manager)
@@ -282,7 +292,7 @@ internal static class Program
         // Prove that both windows are managed before timing either transport.
         var from = GetForegroundWindow();
         var other = Other(windows, from);
-        await ObserveAsync("focus", false, X(from) < X(other) ? "right" : "left",
+        await ObserveAsync("focus", Transport.Cli, X(from) < X(other) ? "right" : "left",
             () => GetForegroundWindow() == other);
     }
 
@@ -313,8 +323,6 @@ internal static class Program
         if (!condition)
             throw new InvalidOperationException(message);
     }
-
-    private static string Transport(bool direct) => direct ? "socket" : "CLI";
 
     private static double Percentile(IEnumerable<double> samples, double fraction)
     {
