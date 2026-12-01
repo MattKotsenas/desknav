@@ -1,0 +1,37 @@
+name: Compare Komorebi command transports
+on:
+  push:
+    branches: [feature/komorebi-command-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install pinned Komorebi
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP/komorebi.zip"
+          Invoke-WebRequest 'https://github.com/LGUG2Z/komorebi/releases/download/v0.1.41/komorebi-0.1.41-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '838b1cbe551dbfada306a91e23fd536f8cea059ff619ad98495379e5228055b9') {
+            throw 'The Komorebi archive did not match its pinned SHA-256.'
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
+      - name: Measure focus and move against live Komorebi
+        shell: pwsh
+        run: |
+          $cli = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Select-Object -First 1
+          $env:PATH = "$($cli.DirectoryName);$env:PATH"
+          dotnet run --configuration Release --project eng/probes/KomorebiCommands -- $cli.DirectoryName
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: komorebi-command-probe
+          path: artifacts/komorebi-command-probe/
