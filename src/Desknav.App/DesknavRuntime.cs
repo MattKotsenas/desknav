@@ -45,9 +45,11 @@ internal static class DesknavRuntime
                             provider.GetRequiredService<ILogger<KomorebiEventReader>>()));
                         services.AddSingleton<LocalDesktopActions>();
                         services.AddSingleton<WindowModeBorder>();
+                        services.AddSingleton<SweepFocusGate>();
                         services.AddSingleton(provider => new WindowReacquisition(
                             provider.GetRequiredService<KomorebiClient>(),
-                            provider.GetRequiredService<ILogger<WindowReacquisition>>()));
+                            provider.GetRequiredService<ILogger<WindowReacquisition>>(),
+                            provider.GetRequiredService<SweepFocusGate>()));
                         services.AddSingleton<KeyboardHintPublication>();
                         services.AddSingleton<SharpHookKeyboardService>();
                     }

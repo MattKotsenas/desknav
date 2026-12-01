@@ -4,6 +4,10 @@ namespace Desknav.App.Tests;
 
 public sealed class TeamsCalendarFocusTests
 {
+    private const int EntryWindow = 14;
+    private const int CalendarWindow = 42;
+    private const int OtherWindow = 99;
+
     [Theory]
     [InlineData(599, true)]
     [InlineData(600, false)]
@@ -12,9 +16,8 @@ public sealed class TeamsCalendarFocusTests
     {
         var clock = new ManualClock();
         var start = clock.GetTimestamp();
-        const int CalendarWindow = 42;
-        var observed = await TeamsCallActor.WaitForCalendarForeground(ReadForeground, CalendarWindow, clock,
-            start, TestContext.Current.CancellationToken);
+        var observed = await TeamsCallActor.WaitForCalendarForeground(ReadForeground, EntryWindow, CalendarWindow,
+            clock, start, TestContext.Current.CancellationToken);
 
         Assert.Equal(elapsedMs, clock.Milliseconds);
         Assert.Equal(accepted, observed);
@@ -23,6 +26,53 @@ public sealed class TeamsCalendarFocusTests
         {
             clock.Milliseconds = elapsedMs;
             return CalendarWindow;
+        }
+    }
+
+    [Theory]
+    [InlineData(EntryWindow)]
+    [InlineData(0)]
+    public async Task AnEntryWindowOrTransientZeroCanSettleOnTheCalendar(int intermediateWindow)
+    {
+        var clock = new ManualClock();
+        Queue<nint> foreground = new([intermediateWindow, CalendarWindow]);
+
+        Assert.True(await TeamsCallActor.WaitForCalendarForeground(foreground.Dequeue, EntryWindow, CalendarWindow,
+            clock, clock.GetTimestamp(), TestContext.Current.CancellationToken));
+        Assert.Empty(foreground);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AThirdWindowRefusesEvenWhenTheCalendarWouldAppearNext(bool seeEntryFirst)
+    {
+        var clock = new ManualClock();
+        Queue<nint> foreground = seeEntryFirst
+            ? new([EntryWindow, OtherWindow, CalendarWindow])
+            : new([OtherWindow, CalendarWindow]);
+
+        Assert.False(await TeamsCallActor.WaitForCalendarForeground(foreground.Dequeue, EntryWindow, CalendarWindow,
+            clock, clock.GetTimestamp(), TestContext.Current.CancellationToken));
+        Assert.Equal((nint)CalendarWindow, Assert.Single(foreground));
+    }
+
+    [Fact]
+    public async Task CancellationWhileWaitingStopsPolling()
+    {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var clock = new ManualClock();
+        Queue<nint> foreground = new([EntryWindow, CalendarWindow]);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            TeamsCallActor.WaitForCalendarForeground(ReadForeground, EntryWindow, CalendarWindow,
+                clock, clock.GetTimestamp(), stopping.Token));
+        Assert.Equal((nint)CalendarWindow, Assert.Single(foreground));
+
+        nint ReadForeground()
+        {
+            stopping.Cancel();
+            return foreground.Dequeue();
         }
     }
 

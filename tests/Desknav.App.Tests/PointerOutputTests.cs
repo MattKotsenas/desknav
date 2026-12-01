@@ -17,7 +17,7 @@ public sealed class PointerOutputTests
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(testTimeout.Token);
         using var desktop = new RecordingPointer();
         var clock = new ManualClock();
-        var output = new PointerOutput(desktop, NullLogger.Instance, clock);
+        var output = new PointerOutput(desktop, NullLogger.Instance, clock, _ => { });
         output.Publish(PointerControl.WheelUp, new KeyboardCommand.Scroll(PointerControl.WheelUp));
         var wheels = PointerControl.WheelUp | PointerControl.WheelLeft;
         output.Publish(wheels, new KeyboardCommand.Scroll(PointerControl.WheelLeft));
@@ -58,7 +58,7 @@ public sealed class PointerOutputTests
                     throw new TimeoutException("The test did not release the wheel clock.");
             },
         };
-        var output = new PointerOutput(desktop, NullLogger.Instance, clock);
+        var output = new PointerOutput(desktop, NullLogger.Instance, clock, _ => { });
         output.Publish(PointerControl.WheelLeft, new KeyboardCommand.Scroll(PointerControl.WheelLeft));
         var worker = Task.Run(() => output.RunAsync(stop.Token), stop.Token);
 
@@ -90,7 +90,7 @@ public sealed class PointerOutputTests
         testTimeout.CancelAfter(TimeSpan.FromSeconds(5));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(testTimeout.Token);
         using var desktop = new RecordingPointer { RejectWheel = true };
-        var output = new PointerOutput(desktop, NullLogger.Instance, TimeProvider.System);
+        var output = new PointerOutput(desktop, NullLogger.Instance, TimeProvider.System, _ => { });
         output.Publish(PointerControl.WheelDown, new KeyboardCommand.Scroll(PointerControl.WheelDown));
         output.Publish(PointerControl.None, Point);
         var worker = Task.Run(() => output.RunAsync(stop.Token), stop.Token);
@@ -103,6 +103,44 @@ public sealed class PointerOutputTests
         finally
         {
             stop.Cancel();
+            await StopWorker(worker, stop.Token);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HintDismissalWaitsForThePointAttemptBeforeTheNextGesture(bool rejectPoint)
+    {
+        using var testTimeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        testTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(testTimeout.Token);
+        using var desktop = new RecordingPointer { BlockPoint = true, RejectPoint = rejectPoint };
+        var dismissals = new ConcurrentQueue<TargetDiscoveryRequestId>();
+        var output = new PointerOutput(desktop, NullLogger.Instance, TimeProvider.System, requestId =>
+        {
+            dismissals.Enqueue(requestId);
+            desktop.Gestures.Enqueue("dismiss");
+        });
+        output.Publish(PointerControl.None, Point);
+        output.Publish(PointerControl.None, new KeyboardCommand.Click(Right: true));
+        var worker = Task.Run(() => output.RunAsync(stop.Token), stop.Token);
+
+        try
+        {
+            await desktop.Pointed.Task.WaitAsync(testTimeout.Token);
+            Assert.Equal(["point"], desktop.Gestures);
+            Assert.Empty(dismissals);
+            desktop.ReleaseMove.Set();
+
+            await desktop.RightClicked.Task.WaitAsync(testTimeout.Token);
+            Assert.Equal(["point", "dismiss", "right-click"], desktop.Gestures);
+            Assert.Equal(Point.RequestId, Assert.Single(dismissals));
+        }
+        finally
+        {
+            stop.Cancel();
+            desktop.ReleaseMove.Set();
             await StopWorker(worker, stop.Token);
         }
     }
@@ -129,6 +167,8 @@ public sealed class PointerOutputTests
         public TaskCompletionSource Pointed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource RightClicked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool RejectWheel { get; init; }
+        public bool BlockPoint { get; init; }
+        public bool RejectPoint { get; init; }
 
         internal override void MovePointer(int x, int y)
         {
@@ -155,6 +195,10 @@ public sealed class PointerOutputTests
         {
             Gestures.Enqueue("point");
             Pointed.TrySetResult();
+            if (BlockPoint && !ReleaseMove.Wait(TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("The test did not release the hint point.");
+            if (RejectPoint)
+                throw new Win32Exception(5);
         }
 
         public void Dispose() => ReleaseMove.Dispose();

@@ -12,9 +12,11 @@ internal sealed class WindowReacquisition
     private readonly ILogger<WindowReacquisition> _logger;
     private readonly IWindowSweepSurface _windows;
     private readonly Func<CancellationToken, Task> _settle;
+    private readonly SweepFocusGate _focusGate;
 
-    internal WindowReacquisition(KomorebiClient client, ILogger<WindowReacquisition> logger)
-        : this(client.RunAsync, logger, new WindowsSweepSurface(), token => Task.Delay(FocusSettle, token))
+    internal WindowReacquisition(
+        KomorebiClient client, ILogger<WindowReacquisition> logger, SweepFocusGate focusGate)
+        : this(client.RunAsync, logger, new WindowsSweepSurface(), token => Task.Delay(FocusSettle, token), focusGate)
     {
     }
 
@@ -22,12 +24,14 @@ internal sealed class WindowReacquisition
         Func<CancellationToken, string[], Task<string>> run,
         ILogger<WindowReacquisition> logger,
         IWindowSweepSurface windows,
-        Func<CancellationToken, Task> settle)
+        Func<CancellationToken, Task> settle,
+        SweepFocusGate focusGate)
     {
         _run = run;
         _logger = logger;
         _windows = windows;
         _settle = settle;
+        _focusGate = focusGate;
     }
 
     internal async Task RunAsync(CancellationToken token)
@@ -41,7 +45,6 @@ internal sealed class WindowReacquisition
 
             if (original is { } window)
                 await SweepAsync(window, state.TrackedHandles, token).ConfigureAwait(false);
-
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
@@ -55,6 +58,7 @@ internal sealed class WindowReacquisition
     private async Task SweepAsync(SweepWindowIdentity original, IReadOnlySet<nint> tracked, CancellationToken token)
     {
         SweepWindowIdentity? expected = original;
+        var entered = false;
         try
         {
             foreach (var candidate in _windows.Enumerate())
@@ -63,6 +67,16 @@ internal sealed class WindowReacquisition
                 var target = candidate.Identity;
                 if (!ShouldManage(candidate, tracked) || _windows.GetIdentity(target.Handle) != target)
                     continue;
+
+                if (!entered)
+                {
+                    entered = _focusGate.TryEnter();
+                    if (!entered)
+                    {
+                        _logger.LogDebug("Skipping window reacquisition because a focus-relative command is dispatching.");
+                        break;
+                    }
+                }
 
                 if (!ObserveForeground())
                     break;
@@ -109,11 +123,30 @@ internal sealed class WindowReacquisition
         }
         finally
         {
-            if (expected is { } owned && owned != original
-                && _windows.GetIdentity(original.Handle) == original
-                && _windows.GetForeground() == owned)
+            try
             {
-                _windows.RequestForeground(original.Handle);
+                if (expected is { } owned && owned != original
+                    && _windows.GetIdentity(original.Handle) == original
+                    && _windows.GetForeground() == owned)
+                {
+                    _windows.RequestForeground(original.Handle);
+                    if (_windows.GetForeground() == owned)
+                    {
+                        // Windows can defer restoration. Keep exclusion for one
+                        // bounded settle interval, even during shutdown.
+                        await _settle(CancellationToken.None).ConfigureAwait(false);
+                        if (_windows.GetForeground() == owned)
+                        {
+                            _logger.LogWarning(
+                                "Window reacquisition could not restore foreground; later shortcuts use the current window.");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                if (entered)
+                    _focusGate.Exit();
             }
         }
 
