@@ -4,6 +4,15 @@ This file records future work in priority order. Delete an item when its
 outcome is complete. [ARCHITECTURE.md](ARCHITECTURE.md) remains the source of
 truth for system shape.
 
+## Reassess window reacquisition after cutover
+
+Check whether `Caps → a → r` still solves a recurring problem. If it does,
+compare ordinary activation with the legacy Alt tap and temporary input-thread
+attachment on the windows that need reacquiring, including minimized windows.
+Remove the workaround if ordinary activation covers those cases. If Komorebi
+adds a manage-by-handle command, check whether the sweep can stop changing
+focus altogether.
+
 ## 1. Interpret command gestures through one control-plane workflow
 
 Wire stock Kanata's `base`, `command`, and direct `pointer` layer observations

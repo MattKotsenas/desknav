@@ -8,6 +8,7 @@ using Akka.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 using Desknav.App.DesktopRules;
@@ -38,6 +39,10 @@ internal static class DesknavRuntime
                     {
                         services.AddSingleton<KeyboardDesktop>();
                         services.AddSingleton<TeamsCallSurface>();
+                        services.AddSingleton<KomorebiClient>();
+                        services.AddSingleton(provider => new WindowReacquisition(
+                            provider.GetRequiredService<KomorebiClient>(),
+                            provider.GetRequiredService<ILogger<WindowReacquisition>>()));
                         services.AddSingleton<KeyboardHintPublication>();
                         services.AddSingleton<SharpHookKeyboardService>();
                     }
