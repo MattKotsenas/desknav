@@ -7,6 +7,8 @@ namespace Desknav.App.DesktopRules;
 internal partial class TeamsCallSurface
 {
     private const int MinimumPlausibleCalendarButtons = 10;
+    private const string CalendarPrefix = "Calendar |";
+    private const string CalendarJoinName = "Join Teams meeting";
     private static readonly Condition CalendarButton = new PropertyCondition(
         AutomationElement.ControlTypeProperty, ControlType.Button);
     private static readonly Condition PrejoinButton = new OrCondition(
@@ -20,7 +22,7 @@ internal partial class TeamsCallSurface
     {
         token.ThrowIfCancellationRequested();
         var windows = new List<TeamsJoinWindow>();
-        var uniqueButtons = new Dictionary<nint, JoinControl>();
+        var uniqueButtons = new Dictionary<nint, (AutomationElement Window, TeamsJoinWindow Snapshot, JoinControl Control)>();
         foreach (var window in TeamsWindows(token))
         {
             var properties = window.Current;
@@ -30,77 +32,87 @@ internal partial class TeamsCallSurface
 
             var title = properties.Name;
             TeamsJoinWindowKind kind;
-            AutomationElementCollection controls;
             if (title.StartsWith("Meeting join |", StringComparison.Ordinal))
-            {
                 kind = TeamsJoinWindowKind.Prejoin;
-                controls = window.FindAll(TreeScope.Descendants, PrejoinButton);
-            }
-            else if (title.StartsWith("Calendar |", StringComparison.Ordinal))
-            {
+            else if (title.StartsWith(CalendarPrefix, StringComparison.Ordinal))
                 kind = TeamsJoinWindowKind.Calendar;
-                controls = window.FindAll(TreeScope.Descendants, CalendarButton);
-            }
             else
-            {
                 continue;
-            }
 
-            JoinControl? only = null;
-            var count = 0;
-            foreach (AutomationElement control in controls)
-            {
-                token.ThrowIfCancellationRequested();
-                string? meeting = null;
-                if (kind == TeamsJoinWindowKind.Calendar)
-                {
-                    if (control.Current.Name != "Join Teams meeting")
-                        continue;
-                    meeting = ReadMeetingName(control);
-                    if (string.IsNullOrEmpty(meeting))
-                        continue;
-                }
-
-                if (control.TryGetCurrentPattern(InvokePattern.Pattern, out var pattern))
-                {
-                    only = new JoinControl(window, title, control, (InvokePattern)pattern, meeting);
-                    count++;
-                }
-            }
-
-            // A cold calendar can have zero nodes even though a meeting
-            // is joinable. Do not treat an incomplete scan as a negative.
-            var ready = kind == TeamsJoinWindowKind.Prejoin ? count > 0
-                : controls.Count >= MinimumPlausibleCalendarButtons;
-            windows.Add(new TeamsJoinWindow(hwnd, kind, count, ready));
-            if (count == 1 && only is not null)
-                uniqueButtons.Add(hwnd, only);
+            var read = ReadJoinControls(window, kind, token);
+            var info = new TeamsJoinWindow(hwnd, kind, read.Controls.Count, read.IsReady, title, properties.ProcessId);
+            windows.Add(info);
+            if (read.IsReady && read.Controls.Count == 1)
+                uniqueButtons.Add(hwnd, (window, info, read.Controls[0]));
         }
 
         var decision = TeamsJoinPolicy.Decide(windows, entryWindow);
         if (decision is TeamsJoinDecision.Invoke join)
         {
-            var control = uniqueButtons[join.Window];
-            if (control.Window.Current.Name != control.Title
-                || (control.Meeting is { } meeting && ReadMeetingName(control.Button) != meeting))
+            var original = uniqueButtons[join.Window];
+            var current = ReadJoinControls(original.Window, original.Snapshot.Kind, token);
+            if (!MatchesWindow(original.Window, original.Snapshot)
+                || !current.IsReady || current.Controls.Count != 1
+                || current.Controls[0].Pattern is not { } pattern
+                || !Automation.Compare(original.Control.Button, current.Controls[0].Button)
+                || original.Control.Meeting != current.Controls[0].Meeting)
             {
-                return new TeamsJoinDecision.Refuse("the identified meeting changed during lookup");
+                return new TeamsJoinDecision.Refuse("the identified meeting or its join controls changed during lookup");
             }
 
             // Do not replace a stale button with another row or retry an
             // uncertain Invoke after this admission check.
             token.ThrowIfCancellationRequested();
-            control.Invoke.Invoke();
+            pattern.Invoke();
         }
 
         return decision;
     }
 
-    private static string? ReadMeetingName(AutomationElement button) =>
-        TreeWalker.ControlViewWalker.GetParent(button)?.Current.Name;
+    internal bool IsSameCalendar(TeamsJoinWindow calendar, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return MatchesWindow(AutomationElement.FromHandle(calendar.Handle), calendar);
+    }
 
-    private sealed record JoinControl(
-        AutomationElement Window, string Title, AutomationElement Button, InvokePattern Invoke, string? Meeting);
+    private static bool MatchesWindow(AutomationElement window, TeamsJoinWindow snapshot)
+    {
+        var current = window.Current;
+        return current.ProcessId == snapshot.ProcessId
+            && current.NativeWindowHandle == snapshot.Handle
+            && current.Name == snapshot.Title;
+    }
+
+    private static (List<JoinControl> Controls, bool IsReady) ReadJoinControls(
+        AutomationElement window, TeamsJoinWindowKind kind, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var calendar = kind == TeamsJoinWindowKind.Calendar;
+        var elements = window.FindAll(TreeScope.Descendants, calendar ? CalendarButton : PrejoinButton);
+        var controls = new List<JoinControl>();
+        var ready = calendar ? elements.Count >= MinimumPlausibleCalendarButtons : elements.Count > 0;
+        foreach (AutomationElement element in elements)
+        {
+            token.ThrowIfCancellationRequested();
+            string? meeting = null;
+            if (calendar)
+            {
+                if (element.Current.Name != CalendarJoinName)
+                    continue;
+                meeting = TreeWalker.ControlViewWalker.GetParent(element)?.Current.Name;
+            }
+
+            var pattern = element.TryGetCurrentPattern(InvokePattern.Pattern, out var found)
+                ? (InvokePattern)found : null;
+            // A named row without a readable owner or Invoke pattern is
+            // evidence of an incomplete scan, not of one fewer meeting.
+            ready &= pattern is not null && (!calendar || !string.IsNullOrEmpty(meeting));
+            controls.Add(new JoinControl(element, pattern, meeting));
+        }
+        return (controls, ready);
+    }
+
+    private sealed record JoinControl(AutomationElement Button, InvokePattern? Pattern, string? Meeting);
 
     private static PropertyCondition ByAutomationId(string id) =>
         new(AutomationElement.AutomationIdProperty, id);

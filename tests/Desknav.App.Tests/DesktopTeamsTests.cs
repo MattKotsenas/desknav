@@ -113,6 +113,22 @@ public sealed partial class DesktopOverlayTests
             var editorWindow = await ReadTeamsFixtureWindow(editor, token);
             await FocusTeamsFixture(editorWindow, token);
 
+            // A second role materializes after the original prejoin scan.
+            // The real UIA boundary must not invoke the previously unique button.
+            var changing = new FixtureCalls(prejoin)
+            {
+                AfterEnumeration = () =>
+                {
+                    prejoin.StandardInput.WriteLine("add-join-role");
+                    Assert.Equal("join-role-added",
+                        prejoin.StandardOutput.ReadLineAsync(token).AsTask().GetAwaiter().GetResult());
+                },
+            };
+            var changed = await ReadDesktopAsync(() => changing.InvokeJoinOrSelectCalendar(editorWindow, token), token);
+            Assert.IsType<TeamsJoinDecision.Refuse>(changed);
+            await prejoin.StandardInput.WriteLineAsync("remove-join-role".AsMemory(), token);
+            Assert.Equal("join-role-removed", await prejoin.StandardOutput.ReadLineAsync(token));
+
             using var host = DesknavRuntime
                 .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
@@ -152,10 +168,14 @@ public sealed partial class DesktopOverlayTests
         {
             var calendarWindow = await ReadTeamsFixtureWindow(calendar, token);
             await FocusTeamsFixture(calendarWindow, token);
+            var surface = new FixtureCalls(calendar);
+            var target = Assert.IsType<TeamsJoinDecision.UseCalendarSelection>(
+                await ReadDesktopAsync(() => surface.InvokeJoinOrSelectCalendar(calendarWindow, token), token)).Window;
+            Assert.True(await ReadDesktopAsync(() => surface.IsSameCalendar(target, token), token));
             using var host = DesknavRuntime
                 .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
-                    services.AddSingleton<TeamsCallSurface>(new FixtureCalls(calendar)))
+                    services.AddSingleton<TeamsCallSurface>(surface))
                 .Build();
             await host.StartAsync(token);
             try
@@ -167,6 +187,11 @@ public sealed partial class DesktopOverlayTests
                     .Tell(new KeyboardCommand.JoinTeamsCall(calendarWindow));
                 foreach (var expected in new[] { "down:LeftCtrl", "down:J", "up:J", "up:LeftCtrl" })
                     Assert.Equal(expected, await calendar.StandardOutput.ReadLineAsync(token));
+
+                await calendar.StandardInput.WriteLineAsync("call-title:Chat | Fixture Teams".AsMemory(), token);
+                Assert.Equal("call-title-updated", await calendar.StandardOutput.ReadLineAsync(token));
+                Assert.Equal(calendarWindow, calendar.MainWindowHandle);
+                Assert.False(await ReadDesktopAsync(() => surface.IsSameCalendar(target, token), token));
             }
             finally
             {
@@ -204,7 +229,13 @@ public sealed partial class DesktopOverlayTests
 
     private sealed class FixtureCalls(params Process[] fixtures) : TeamsCallSurface
     {
-        internal override IEnumerable<int> TeamsProcessIds() =>
-            fixtures.Where(static fixture => !fixture.HasExited).Select(static fixture => fixture.Id);
+        internal Action? AfterEnumeration { get; init; }
+
+        internal override IEnumerable<int> TeamsProcessIds()
+        {
+            foreach (var fixture in fixtures.Where(static fixture => !fixture.HasExited))
+                yield return fixture.Id;
+            AfterEnumeration?.Invoke();
+        }
     }
 }

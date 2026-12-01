@@ -31,9 +31,9 @@ public sealed class TeamsJoinPolicyTests
     public void SeveralJoinableRowsDelegateOnlyToTheirCalendar()
     {
         var calendar = SingleCalendar with { JoinCount = 2 };
-        Assert.Equal(new TeamsJoinDecision.UseCalendarSelection(calendar.Handle),
+        Assert.Equal(new TeamsJoinDecision.UseCalendarSelection(calendar),
             TeamsJoinPolicy.Decide([calendar], 10));
-        Assert.Equal(new TeamsJoinDecision.UseCalendarSelection(calendar.Handle),
+        Assert.Equal(new TeamsJoinDecision.UseCalendarSelection(calendar),
             TeamsJoinPolicy.Decide([FirstPrejoin, calendar], calendar.Handle));
     }
 

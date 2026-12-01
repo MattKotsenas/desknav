@@ -88,27 +88,60 @@ internal sealed class TeamsCallActor : ReceiveActor
             case TeamsJoinDecision.Refuse refusal:
                 return $"no action: {refusal.Reason}";
             case TeamsJoinDecision.UseCalendarSelection calendar:
-                var foreground = desktop.ForegroundHandle();
-                if (foreground != calendar.Window)
-                {
-                    if (foreground != entryWindow || entryWindow == 0)
-                        return "no action: focus changed after command entry";
-
-                    token.ThrowIfCancellationRequested();
-                    desktop.RequestForeground(calendar.Window);
-                    var clock = Stopwatch.StartNew();
-                    while (desktop.ForegroundHandle() != calendar.Window && clock.Elapsed < FocusBudget)
-                        await Task.Delay(FocusPollInterval, token).ConfigureAwait(false);
-                }
-
-                var shortcut = new KeyboardCommand.AppShortcut(calendar.Window,
-                    new(KeyboardKey.J, ShortcutModifiers.Control));
-                return desktop.SendShortcut(shortcut, token)
-                    ? "sent the join shortcut to the calendar"
-                    : "no action: the calendar was not foreground or a modifier was held";
+                return await JoinCalendarSelection(surface, desktop, calendar.Window, entryWindow, token)
+                    .ConfigureAwait(false);
             default:
                 throw new InvalidOperationException("Unknown Teams join result.");
         }
+    }
+
+    private static async Task<string> JoinCalendarSelection(
+        TeamsCallSurface surface, KeyboardDesktop desktop, TeamsJoinWindow calendar,
+        nint entryWindow, CancellationToken token)
+    {
+        var time = TimeProvider.System;
+        long? requestedAt = null;
+        var foreground = desktop.ForegroundHandle();
+        if (foreground != calendar.Handle)
+        {
+            if (foreground != entryWindow || entryWindow == 0)
+                return "no action: focus changed after command entry";
+            if (!surface.IsSameCalendar(calendar, token) || desktop.ForegroundHandle() != entryWindow)
+                return "no action: the calendar or the foreground window changed";
+
+            token.ThrowIfCancellationRequested();
+            requestedAt = time.GetTimestamp();
+            desktop.RequestForeground(calendar.Handle);
+            if (!await WaitForCalendarForeground(desktop.ForegroundHandle, calendar.Handle, time,
+                    requestedAt.Value, token).ConfigureAwait(false))
+            {
+                return "no action: Windows did not confirm calendar focus within the focus budget";
+            }
+        }
+
+        if (!surface.IsSameCalendar(calendar, token)
+            || (requestedAt is { } start && time.GetElapsedTime(start) >= FocusBudget))
+        {
+            return "no action: the calendar changed or the focus budget expired";
+        }
+
+        var shortcut = new KeyboardCommand.AppShortcut(calendar.Handle, new(KeyboardKey.J, ShortcutModifiers.Control));
+        return desktop.SendShortcut(shortcut, token)
+            ? "sent the join shortcut to the calendar"
+            : "no action: the calendar was not foreground or a modifier was held";
+    }
+
+    internal static async Task<bool> WaitForCalendarForeground(
+        Func<nint> readForeground, nint calendar, TimeProvider time, long requestedAt, CancellationToken token)
+    {
+        while (time.GetElapsedTime(requestedAt) < FocusBudget)
+        {
+            token.ThrowIfCancellationRequested();
+            if (readForeground() == calendar)
+                return time.GetElapsedTime(requestedAt) < FocusBudget;
+            await Task.Delay(FocusPollInterval, time, token).ConfigureAwait(false);
+        }
+        return false;
     }
 
     private sealed record Finished(string Action, string? Result, Exception? Error = null);

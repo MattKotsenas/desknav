@@ -3,12 +3,12 @@ namespace Desknav.ControlPlane;
 internal enum TeamsJoinWindowKind { Prejoin, Calendar }
 
 internal readonly record struct TeamsJoinWindow(
-    nint Handle, TeamsJoinWindowKind Kind, int JoinCount, bool IsReady = true);
+    nint Handle, TeamsJoinWindowKind Kind, int JoinCount, bool IsReady = true, string Title = "", int ProcessId = 0);
 
 internal abstract record TeamsJoinDecision
 {
     internal sealed record Invoke(nint Window) : TeamsJoinDecision;
-    internal sealed record UseCalendarSelection(nint Window) : TeamsJoinDecision;
+    internal sealed record UseCalendarSelection(TeamsJoinWindow Window) : TeamsJoinDecision;
     internal sealed record Refuse(string Reason) : TeamsJoinDecision;
 }
 
@@ -47,7 +47,7 @@ internal static class TeamsJoinPolicy
         if (window.JoinCount == 1)
             return new TeamsJoinDecision.Invoke(window.Handle);
         if (window.Kind == TeamsJoinWindowKind.Calendar && window.JoinCount > 1)
-            return new TeamsJoinDecision.UseCalendarSelection(window.Handle);
+            return new TeamsJoinDecision.UseCalendarSelection(window);
 
         return new TeamsJoinDecision.Refuse(window.JoinCount == 0
             ? "no meeting was ready to join"
