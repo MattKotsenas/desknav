@@ -117,6 +117,7 @@ public sealed class TeamsWindowPlacementTests
 
     [Theory]
     [InlineData("success", true)]
+    [InlineData("physical-move-followed-notification", true)]
     [InlineData("command-failed", false)]
     [InlineData("foreground-changed", false)]
     [InlineData("wrong-managed-window", false)]
@@ -127,7 +128,15 @@ public sealed class TeamsWindowPlacementTests
     {
         using var deadline = TestDeadline();
         var client = new RecordingClient(holdMove: true);
-        var desktop = new TestDesktop { Foreground = Teams.Handle, LiveBounds = External, WindowMonitor = External };
+        var desktop = new TestDesktop
+        {
+            Foreground = Teams.Handle,
+            LiveBounds = External,
+            WindowMonitor = External,
+            MonitorReadBeforeMove = outcome == "physical-move-followed-notification"
+                ? new PhysicalRect(0, 0, 1920, 1080)
+                : null,
+        };
         await using var rule = Create(client, desktop);
         SeedAndShow(rule);
 
@@ -236,12 +245,18 @@ public sealed class TeamsWindowPlacementTests
         internal nint Foreground { get; set; }
         internal PhysicalRect? LiveBounds { get; init; }
         internal PhysicalRect? WindowMonitor { get; set; }
+        internal PhysicalRect? MonitorReadBeforeMove { get; set; }
         internal Dictionary<nint, KomorebiWindow> LiveWindows { get; } = [];
         internal List<nint> Closed { get; } = [];
 
         internal override nint ForegroundHandle() => Foreground;
         internal override PhysicalRect? MonitorBoundsAt(PhysicalPoint point) => LiveBounds;
-        internal override PhysicalRect? WindowMonitorBounds(nint handle) => WindowMonitor;
+        internal override PhysicalRect? WindowMonitorBounds(nint handle)
+        {
+            var observed = MonitorReadBeforeMove ?? WindowMonitor;
+            MonitorReadBeforeMove = null;
+            return observed;
+        }
         internal override KomorebiWindow? ReadWindow(nint handle) => LiveWindows.GetValueOrDefault(handle);
         internal override void PostClose(nint handle) => Closed.Add(handle);
     }

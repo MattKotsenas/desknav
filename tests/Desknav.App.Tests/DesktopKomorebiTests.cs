@@ -20,6 +20,17 @@ public sealed class DesktopKomorebiTests
     public async Task ReadsLiveKomorebiStateAndEventsAndRestoresBorderColours()
     {
         Assert.True(Environment.UserInteractive);
+        var running = Process.GetProcessesByName("komorebi");
+        try
+        {
+            Assert.Empty(running);
+        }
+        finally
+        {
+            foreach (var process in running)
+                process.Dispose();
+        }
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
