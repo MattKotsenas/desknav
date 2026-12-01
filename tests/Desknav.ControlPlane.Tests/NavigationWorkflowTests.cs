@@ -10,373 +10,133 @@ public sealed class NavigationWorkflowTests
     private static readonly TargetDiscoveryRequestId SecondRequestId =
         TargetDiscoveryRequestId.Parse("00000000-0000-0000-0000-000000000002");
 
-    private static readonly TargetSnapshot FirstSnapshot =
+    private static readonly DesktopTarget Target =
         new(
-            FirstRequestId,
-            [
-                new DesktopTarget(
-                    TargetId.Parse("00000000-0000-0000-0000-000000000003"),
-                    new PhysicalRect(10, 20, 300, 400)),
-            ]);
-
-    private static readonly TargetSnapshot SecondSnapshot =
-        new(
-            SecondRequestId,
-            [
-                new DesktopTarget(
-                    TargetId.Parse("00000000-0000-0000-0000-000000000004"),
-                    new PhysicalRect(50, 60, 700, 800)),
-            ]);
-
-    private static readonly TargetMap FirstMap =
-        new(
-            FirstRequestId,
-            [
-                new LabeledTarget(
-                    TargetLabel.From("a"),
-                    FirstSnapshot.Targets[0]),
-            ]);
-
-    private static readonly TargetMap SecondMap =
-        new(
-            SecondRequestId,
-            [
-                new LabeledTarget(
-                    TargetLabel.From("a"),
-                    SecondSnapshot.Targets[0]),
-            ]);
+            TargetId.Parse("00000000-0000-0000-0000-000000000003"),
+            new PhysicalRect(10, 20, 300, 400));
 
     [Fact]
-    public void CommandLayerResetsOnlyCommandProgress()
-    {
-        var active = new TargetDiscoveryLifecycle.Active(
-            WorkflowGeneration.From(3),
-            FirstRequestId);
-        var presentation = new PresentationLifecycle.Stable(
-            PresentationRevision.From(2),
-            new TargetPresentation.Hidden());
-        var state = new NavigationWorkflowState(
-            CommandProgress.PointerPrefix,
-            active,
-            presentation);
-        var observed = LayerObserved("command");
-
-        var decision = NavigationWorkflow.Decide(state, observed);
-
-        Assert.Equal(CommandProgress.Command, decision.State.CommandProgress);
-        Assert.Equal(active, decision.State.TargetDiscovery);
-        Assert.Equal(presentation, decision.State.Presentation);
-        Assert.Collection(
-            decision.Effects,
-            effect => Assert.Equal(
-                observed,
-                Assert.IsType<NavigationEffect.ReportKeyboardLayer>(
-                    effect).Observation));
-    }
-
-    [Fact]
-    public void CommandSpaceLeavesActiveDiscoveryCurrent()
+    public void OpeningNewRoundCancelsAndReplacesActiveDiscovery()
     {
         var state = ActiveState(FirstRequestId);
-        var observed = Gesture("command", "spc");
 
-        var decision =
-            NavigationWorkflow.Decide(
-                state,
-                observed,
-                () => SecondRequestId);
+        var decision = NavigationWorkflow.OpenKeyboardHints(state, SecondRequestId);
 
-        Assert.Equal(
-            CommandProgress.PointerPrefix,
-            decision.State.CommandProgress);
-        Assert.Equal(state.TargetDiscovery, decision.State.TargetDiscovery);
+        Assert.Equal(ActiveState(SecondRequestId), decision.State);
         Assert.Collection(
             decision.Effects,
             effect => Assert.Equal(
-                observed.Token,
-                Assert.IsType<NavigationEffect.ReportCommandInput>(
-                    effect).Token));
+                new NavigationEffect.CancelDiscovery(FirstRequestId),
+                effect),
+            effect => Assert.Equal(
+                new NavigationEffect.RequestTargetDiscovery(SecondRequestId),
+                effect));
     }
 
     [Fact]
-    public void PointerTargetSupersessionReturnsOrderedEffects()
-    {
-        var state = ActiveState(FirstRequestId) with
-        {
-            CommandProgress = CommandProgress.PointerPrefix,
-        };
-        var observed = Gesture("pointer", "f");
-
-        var decision =
-            NavigationWorkflow.Decide(
-                state,
-                observed,
-                () => SecondRequestId);
-
-        Assert.Equal(CommandProgress.Command, decision.State.CommandProgress);
-        var active = Assert.IsType<TargetDiscoveryLifecycle.Active>(
-            decision.State.TargetDiscovery);
-        Assert.Equal(WorkflowGeneration.From(2), active.Generation);
-        Assert.Equal(SecondRequestId, active.RequestId);
-        Assert.Collection(
-            decision.Effects,
-            effect => Assert.Equal(
-                observed.Token,
-                Assert.IsType<NavigationEffect.ReportCommandInput>(
-                    effect).Token),
-            effect => Assert.Equal(
-                FirstRequestId,
-                Assert.IsType<NavigationEffect.CancelDiscovery>(
-                    effect).RequestId),
-            effect => Assert.Equal(
-                SecondRequestId,
-                Assert.IsType<NavigationEffect.RequestTargetDiscovery>(
-                    effect).RequestId));
-    }
-
-    [Theory]
-    [InlineData(CommandSessionExit.Escape)]
-    [InlineData(CommandSessionExit.BaseLayer)]
-    [InlineData(CommandSessionExit.Disconnect)]
-    public void CommandSessionExitCancelsActiveDiscovery(
-        CommandSessionExit exit)
-    {
-        var state = ActiveState(FirstRequestId, generation: 3) with
-        {
-            Presentation = new PresentationLifecycle.Stable(
-                PresentationRevision.From(2),
-                new TargetPresentation.Hidden()),
-        };
-        Assert.Equal(CommandProgress.Command, state.CommandProgress);
-        Assert.IsType<TargetDiscoveryLifecycle.Active>(state.TargetDiscovery);
-
-        var decision = EndCommandSession(state, exit);
-
-        Assert.Equal(CommandProgress.Inactive, decision.State.CommandProgress);
-        Assert.Equal(
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(3)),
-            decision.State.TargetDiscovery);
-        Assert.Equal(
-            new PresentationLifecycle.Stable(
-                PresentationRevision.From(2),
-                new TargetPresentation.Hidden()),
-            decision.State.Presentation);
-        AssertExitEffects(
-            decision.Effects,
-            exit,
-            new NavigationEffect.CancelDiscovery(FirstRequestId));
-    }
-
-    [Theory]
-    [InlineData(CommandSessionExit.Escape, false)]
-    [InlineData(CommandSessionExit.Escape, true)]
-    [InlineData(CommandSessionExit.BaseLayer, false)]
-    [InlineData(CommandSessionExit.BaseLayer, true)]
-    [InlineData(CommandSessionExit.Disconnect, false)]
-    [InlineData(CommandSessionExit.Disconnect, true)]
-    public void CommandSessionExitInvalidatesPresentation(
-        CommandSessionExit exit,
-        bool confirmed)
-    {
-        var discovery = new TargetDiscoveryLifecycle.Idle(
-            WorkflowGeneration.From(1));
-        var revision = PresentationRevision.From(1);
-        var visible = new TargetPresentation.Visible(FirstMap);
-        PresentationLifecycle presentation = confirmed
-            ? new PresentationLifecycle.Stable(revision, visible)
-            : new PresentationLifecycle.Applying(revision, visible);
-        var state = new NavigationWorkflowState(
-            CommandProgress.Command,
-            discovery,
-            presentation);
-
-        var decision = EndCommandSession(state, exit);
-
-        Assert.Equal(CommandProgress.Inactive, decision.State.CommandProgress);
-        Assert.Equal(
-            new PresentationLifecycle.Applying(
-                PresentationRevision.From(2),
-                new TargetPresentation.Hidden()),
-            decision.State.Presentation);
-        Assert.Equal(
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(2)),
-            decision.State.TargetDiscovery);
-        AssertExitEffects(
-            decision.Effects,
-            exit,
-            new NavigationEffect.ApplyTargetPresentation(
-                PresentationRevision.From(2),
-                new TargetPresentation.Hidden()));
-
-        var lateConfirmation = NavigationWorkflow.Decide(
-            decision.State,
-            new TargetPresentationApplied(revision));
-        Assert.Equal(decision.State, lateConfirmation.State);
-        Assert.Empty(lateConfirmation.Effects);
-
-        var hiddenApplied = NavigationWorkflow.Decide(
-            decision.State,
-            new TargetPresentationApplied(PresentationRevision.From(2)));
-        Assert.Equal(
-            new PresentationLifecycle.Stable(
-                PresentationRevision.From(2),
-                new TargetPresentation.Hidden()),
-            hiddenApplied.State.Presentation);
-        Assert.Empty(hiddenApplied.Effects);
-    }
-
-    [Fact]
-    public void StaleResultLeavesWorkflowUnchanged()
+    public void OnlyMatchingRoundCloseCancelsActiveDiscovery()
     {
         var state = ActiveState(SecondRequestId);
 
+        var obsoleteClose = NavigationWorkflow.CloseKeyboardHints(state, FirstRequestId);
+
+        Assert.Equal(state, obsoleteClose.State);
+        Assert.Empty(obsoleteClose.Effects);
+
+        var currentClose = NavigationWorkflow.CloseKeyboardHints(
+            obsoleteClose.State,
+            SecondRequestId);
+
+        Assert.Equal(NavigationWorkflowState.Initial, currentClose.State);
+        Assert.Equal(
+            new NavigationEffect.CancelDiscovery(SecondRequestId),
+            Assert.Single(currentClose.Effects));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StaleDiscoveryResultLeavesCurrentRoundUnchanged(bool failed)
+    {
+        var state = ActiveState(SecondRequestId);
+        TargetDiscoveryResult result = failed
+            ? new TargetDiscoveryResult.Failed()
+            : new TargetDiscoveryResult.Succeeded([Target]);
+
         var decision = NavigationWorkflow.Decide(
             state,
-            DiscoverySucceeded(
-                new TargetSnapshot(FirstRequestId, [])));
+            new TargetDiscoveryCompleted(FirstRequestId, result));
 
         Assert.Equal(state, decision.State);
         Assert.Empty(decision.Effects);
     }
 
-    [Fact]
-    public void CurrentDiscoveryFailureEndsDiscovery()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyOrFailedCurrentResultEndsDiscoveryWithoutPresenting(bool failed)
     {
-        var state = ActiveState(FirstRequestId, generation: 5) with
+        var state = ActiveState(FirstRequestId) with
         {
             Presentation = new PresentationLifecycle.Stable(
                 PresentationRevision.From(4),
                 new TargetPresentation.Hidden()),
         };
+        TargetDiscoveryResult result = failed
+            ? new TargetDiscoveryResult.Failed()
+            : new TargetDiscoveryResult.Succeeded([]);
 
         var decision = NavigationWorkflow.Decide(
             state,
-            DiscoveryFailed(FirstRequestId));
+            new TargetDiscoveryCompleted(FirstRequestId, result));
 
         Assert.Equal(
-            state with
-            {
-                TargetDiscovery =
-                    new TargetDiscoveryLifecycle.Idle(
-                        WorkflowGeneration.From(5)),
-            },
+            state with { TargetDiscovery = new TargetDiscoveryLifecycle.Idle() },
             decision.State);
         Assert.Empty(decision.Effects);
     }
 
     [Fact]
-    public void StaleDiscoveryFailureLeavesWorkflowUnchanged()
+    public void CurrentResultRequestsPresentationAndDuplicateIsIgnored()
     {
-        var state = ActiveState(SecondRequestId);
-
-        var decision = NavigationWorkflow.Decide(
-            state,
-            DiscoveryFailed(FirstRequestId));
-
-        Assert.Equal(state, decision.State);
-        Assert.Empty(decision.Effects);
-    }
-
-    [Fact]
-    public void CurrentResultAwaitsPresentationAndBecomesDuplicate()
-    {
-        var state = ActiveState(FirstRequestId, generation: 5) with
-        {
-            Presentation = new PresentationLifecycle.Stable(
-                PresentationRevision.From(4),
-                new TargetPresentation.Hidden()),
-        };
-        var completed = DiscoverySucceeded(FirstSnapshot);
+        var state = ActiveState(FirstRequestId);
+        var completed = DiscoverySucceeded(FirstRequestId);
 
         var accepted = NavigationWorkflow.Decide(state, completed);
 
-        Assert.Equal(
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(5)),
-            accepted.State.TargetDiscovery);
-        Assert.Equal(
-            new PresentationLifecycle.Applying(
-                PresentationRevision.From(5),
-                new TargetPresentation.Visible(FirstMap)),
-            accepted.State.Presentation);
-        Assert.Equal(
-            new NavigationEffect.ApplyTargetPresentation(
-                PresentationRevision.From(5),
-                new TargetPresentation.Visible(FirstMap)),
+        var apply = Assert.IsType<NavigationEffect.ApplyTargetPresentation>(
             Assert.Single(accepted.Effects));
+        var visible = Assert.IsType<TargetPresentation.Visible>(apply.Presentation);
+        Assert.Equal(FirstRequestId, visible.Map.RequestId);
+        Assert.Equal(Target, Assert.Single(visible.Map.Targets).Target);
+        Assert.IsType<TargetDiscoveryLifecycle.Idle>(accepted.State.TargetDiscovery);
+        Assert.Equal(
+            new PresentationLifecycle.Applying(apply.Revision, visible),
+            accepted.State.Presentation);
 
-        var duplicate = NavigationWorkflow.Decide(
-            accepted.State,
-            completed);
+        var duplicate = NavigationWorkflow.Decide(accepted.State, completed);
+
         Assert.Equal(accepted.State, duplicate.State);
         Assert.Empty(duplicate.Effects);
     }
 
-    [Fact]
-    public void LabelShapedGestureDoesNotSelectVisibleTarget()
-    {
-        var state = new NavigationWorkflowState(
-            CommandProgress.Command,
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(1)),
-            new PresentationLifecycle.Stable(
-                PresentationRevision.From(1),
-                new TargetPresentation.Visible(FirstMap)));
-        var observed = Gesture(
-            "command",
-            FirstMap.Targets[0].Label.Value);
-
-        var decision = NavigationWorkflow.Decide(
-            state,
-            observed,
-            () => throw new InvalidOperationException());
-
-        Assert.Equal(state, decision.State);
-        Assert.Collection(
-            decision.Effects,
-            effect => Assert.Equal(
-                observed.Token,
-                Assert.IsType<NavigationEffect.ReportCommandInput>(
-                    effect).Token));
-    }
-
-    [Fact]
-    public void EmptyCurrentResultEndsDiscoveryWithoutPresenting()
-    {
-        var state = ActiveState(FirstRequestId);
-        Assert.Equal(
-            new PresentationLifecycle.Stable(
-                PresentationRevision.Initial,
-                new TargetPresentation.Hidden()),
-            state.Presentation);
-        var snapshot = new TargetSnapshot(FirstRequestId, []);
-        var completed = DiscoverySucceeded(snapshot);
-
-        var decision = NavigationWorkflow.Decide(state, completed);
-
-        Assert.Equal(
-            state with
-            {
-                TargetDiscovery = new TargetDiscoveryLifecycle.Idle(
-                    WorkflowGeneration.From(1)),
-            },
-            decision.State);
-        Assert.Empty(decision.Effects);
-    }
-
-    [Fact]
-    public void OnlyMatchingPresentationConfirmationMakesPresentationStable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MatchingAcknowledgmentStabilizesPresentationOnce(bool visible)
     {
         var revision = PresentationRevision.From(3);
-        var applying = new PresentationLifecycle.Applying(
-            revision,
-            new TargetPresentation.Visible(FirstMap));
-        var state = new NavigationWorkflowState(
-            CommandProgress.Command,
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(3)),
-            applying);
+        TargetPresentation presentation = visible
+            ? Visible(FirstRequestId)
+            : new TargetPresentation.Hidden();
+        var state = NavigationWorkflowState.Initial with
+        {
+            Presentation = new PresentationLifecycle.Applying(revision, presentation),
+        };
 
         var stale = NavigationWorkflow.Decide(
             state,
-            new TargetPresentationApplied(PresentationRevision.From(1)));
+            new TargetPresentationApplied(PresentationRevision.From(2)));
 
         Assert.Equal(state, stale.State);
         Assert.Empty(stale.Effects);
@@ -386,10 +146,8 @@ public sealed class NavigationWorkflowTests
             new TargetPresentationApplied(revision));
 
         Assert.Equal(
-            new PresentationLifecycle.Stable(
-                revision,
-                new TargetPresentation.Visible(FirstMap)),
-            confirmed.State.Presentation);
+            state with { Presentation = new PresentationLifecycle.Stable(revision, presentation) },
+            confirmed.State);
         Assert.Empty(confirmed.Effects);
 
         var duplicate = NavigationWorkflow.Decide(
@@ -400,348 +158,58 @@ public sealed class NavigationWorkflowTests
         Assert.Empty(duplicate.Effects);
     }
 
-    [Fact]
-    public void VisibleHiddenVisibleUsesOneRevisionSequence()
-    {
-        var firstStarted = NavigationWorkflow.Decide(
-            NavigationWorkflow.Decide(
-                NavigationWorkflowState.Initial,
-                Gesture("command", "spc"),
-                () => throw new InvalidOperationException()).State,
-            Gesture("pointer", "f"),
-            () => FirstRequestId);
-        var firstPresented = NavigationWorkflow.Decide(
-            firstStarted.State,
-            DiscoverySucceeded(FirstSnapshot));
-        Assert.Equal(
-            new PresentationLifecycle.Applying(
-                PresentationRevision.From(1),
-                new TargetPresentation.Visible(FirstMap)),
-            firstPresented.State.Presentation);
-        Assert.Equal(
-            new NavigationEffect.ApplyTargetPresentation(
-                PresentationRevision.From(1),
-                new TargetPresentation.Visible(FirstMap)),
-            Assert.Single(firstPresented.Effects));
-        var firstStable = NavigationWorkflow.Decide(
-            firstPresented.State,
-            new TargetPresentationApplied(PresentationRevision.From(1)));
-        Assert.Equal(
-            new PresentationLifecycle.Stable(
-                PresentationRevision.From(1),
-                new TargetPresentation.Visible(FirstMap)),
-            firstStable.State.Presentation);
-
-        var secondPrefix = NavigationWorkflow.Decide(
-            firstStable.State,
-            Gesture("command", "spc"),
-            () => throw new InvalidOperationException());
-        var secondStarted = NavigationWorkflow.Decide(
-            secondPrefix.State,
-            Gesture("pointer", "f"),
-            () => SecondRequestId);
-
-        Assert.Equal(
-            new PresentationLifecycle.Applying(
-                PresentationRevision.From(2),
-                new TargetPresentation.Hidden()),
-            secondStarted.State.Presentation);
-        Assert.Equal(
-            WorkflowGeneration.From(3),
-            Assert.IsType<TargetDiscoveryLifecycle.Active>(
-                secondStarted.State.TargetDiscovery).Generation);
-        Assert.Collection(
-            secondStarted.Effects,
-            effect => Assert.IsType<NavigationEffect.ReportCommandInput>(
-                effect),
-            effect => Assert.Equal(
-                new NavigationEffect.ApplyTargetPresentation(
-                    PresentationRevision.From(2),
-                    new TargetPresentation.Hidden()),
-                effect),
-            effect => Assert.Equal(
-                SecondRequestId,
-                Assert.IsType<NavigationEffect.RequestTargetDiscovery>(
-                    effect).RequestId));
-
-        var secondPresented = NavigationWorkflow.Decide(
-            secondStarted.State,
-            DiscoverySucceeded(SecondSnapshot));
-        Assert.Equal(
-            new PresentationLifecycle.Applying(
-                PresentationRevision.From(3),
-                new TargetPresentation.Visible(SecondMap)),
-            secondPresented.State.Presentation);
-        Assert.Equal(
-            new NavigationEffect.ApplyTargetPresentation(
-                PresentationRevision.From(3),
-                new TargetPresentation.Visible(SecondMap)),
-            Assert.Single(secondPresented.Effects));
-        Assert.Equal(
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(3)),
-            secondPresented.State.TargetDiscovery);
-
-        var stable = NavigationWorkflow.Decide(
-            secondPresented.State,
-            new TargetPresentationApplied(PresentationRevision.From(3)));
-        var expectedStable = new PresentationLifecycle.Stable(
-            PresentationRevision.From(3),
-            new TargetPresentation.Visible(SecondMap));
-        Assert.Equal(expectedStable, stable.State.Presentation);
-
-        var stalePresentation = NavigationWorkflow.Decide(
-            stable.State,
-            new TargetPresentationApplied(PresentationRevision.From(1)));
-        var staleCleanup = NavigationWorkflow.Decide(
-            stalePresentation.State,
-            new TargetPresentationApplied(PresentationRevision.From(2)));
-
-        Assert.Equal(stable.State, stalePresentation.State);
-        Assert.Equal(stalePresentation.State, staleCleanup.State);
-        Assert.Empty(stalePresentation.Effects);
-        Assert.Empty(staleCleanup.Effects);
-    }
-
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void StartingTargetDiscoveryInvalidatesPresentation(bool confirmed)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ReplacingVisibleHintsUsesNewerHiddenAndVisibleRevisions(
+        bool confirmed,
+        bool closeBeforeOpening)
     {
-        var revision = PresentationRevision.From(1);
-        var visible = new TargetPresentation.Visible(FirstMap);
-        PresentationLifecycle presentation = confirmed
-            ? new PresentationLifecycle.Stable(revision, visible)
-            : new PresentationLifecycle.Applying(revision, visible);
-        var state = new NavigationWorkflowState(
-            CommandProgress.PointerPrefix,
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(1)),
-            presentation);
-
-        var decision = NavigationWorkflow.Decide(
-            state,
-            Gesture("pointer", "f"),
-            () => SecondRequestId);
-
-        Assert.Equal(
-            new PresentationLifecycle.Applying(
-                PresentationRevision.From(2),
-                new TargetPresentation.Hidden()),
-            decision.State.Presentation);
-        Assert.Equal(
-            WorkflowGeneration.From(3),
-            Assert.IsType<TargetDiscoveryLifecycle.Active>(
-                decision.State.TargetDiscovery).Generation);
-        Assert.Collection(
-            decision.Effects,
-            effect => Assert.IsType<NavigationEffect.ReportCommandInput>(
-                effect),
-            effect => Assert.Equal(
-                new NavigationEffect.ApplyTargetPresentation(
-                    PresentationRevision.From(2),
-                    new TargetPresentation.Hidden()),
-                effect),
-            effect => Assert.Equal(
-                SecondRequestId,
-                Assert.IsType<NavigationEffect.RequestTargetDiscovery>(
-                    effect).RequestId));
-
-        var lateConfirmation = NavigationWorkflow.Decide(
-            decision.State,
-            new TargetPresentationApplied(revision));
-        Assert.Equal(decision.State, lateConfirmation.State);
-        Assert.Empty(lateConfirmation.Effects);
-    }
-
-    [Fact]
-    public void CurrentResultPresentsWhileNextPrefixIsIncomplete()
-    {
-        var state = ActiveState(FirstRequestId) with
+        var revision = PresentationRevision.From(3);
+        var visible = Visible(FirstRequestId);
+        var state = NavigationWorkflowState.Initial with
         {
-            CommandProgress = CommandProgress.PointerPrefix,
-        };
-        var completed = DiscoverySucceeded(FirstSnapshot);
-
-        var decision = NavigationWorkflow.Decide(state, completed);
-
-        Assert.Equal(
-            CommandProgress.PointerPrefix,
-            decision.State.CommandProgress);
-        Assert.IsType<TargetDiscoveryLifecycle.Idle>(
-            decision.State.TargetDiscovery);
-        Assert.Equal(
-            new PresentationLifecycle.Applying(
-                PresentationRevision.From(1),
-                new TargetPresentation.Visible(FirstMap)),
-            decision.State.Presentation);
-        Assert.Equal(
-            new NavigationEffect.ApplyTargetPresentation(
-                PresentationRevision.From(1),
-                new TargetPresentation.Visible(FirstMap)),
-            Assert.Single(decision.Effects));
-    }
-
-    [Fact]
-    public void PointerTargetWithoutPrefixDoesNotAllocateRequest()
-    {
-        var state = NavigationWorkflowState.Initial;
-        var observed = Gesture("pointer", "f");
-        var requestAllocated = false;
-
-        var decision =
-            NavigationWorkflow.Decide(
-                state,
-                observed,
-                () =>
-                {
-                    requestAllocated = true;
-                    return FirstRequestId;
-                });
-
-        Assert.Equal(state, decision.State);
-        Assert.False(requestAllocated);
-        Assert.Collection(
-            decision.Effects,
-            effect => Assert.Equal(
-                observed.Token,
-                Assert.IsType<NavigationEffect.ReportCommandInput>(
-                    effect).Token));
-    }
-
-    [Fact]
-    public void DiscoveryAfterIdleGenerationUsesNextGeneration()
-    {
-        var state = new NavigationWorkflowState(
-            CommandProgress.PointerPrefix,
-            new TargetDiscoveryLifecycle.Idle(WorkflowGeneration.From(1)),
-            new PresentationLifecycle.Stable(
-                PresentationRevision.Initial,
-                new TargetPresentation.Hidden()));
-        var observed = Gesture("pointer", "f");
-
-        var decision = NavigationWorkflow.Decide(
-            state,
-            observed,
-            () => SecondRequestId);
-
-        var active = Assert.IsType<TargetDiscoveryLifecycle.Active>(
-            decision.State.TargetDiscovery);
-        Assert.Equal(WorkflowGeneration.From(2), active.Generation);
-    }
-
-    [Fact]
-    public void FirstDiscoveryUsesInitialWorkflowGeneration()
-    {
-        var state = new NavigationWorkflowState(
-            CommandProgress.PointerPrefix,
-            new TargetDiscoveryLifecycle.Idle(LastGeneration: null),
-            new PresentationLifecycle.Stable(
-                PresentationRevision.Initial,
-                new TargetPresentation.Hidden()));
-        var observed = Gesture("pointer", "f");
-
-        var decision = NavigationWorkflow.Decide(
-            state,
-            observed,
-            () => FirstRequestId);
-
-        var active = Assert.IsType<TargetDiscoveryLifecycle.Active>(
-            decision.State.TargetDiscovery);
-        Assert.Equal(WorkflowGeneration.From(1), active.Generation);
-    }
-
-    private static NavigationWorkflowState ActiveState(
-        TargetDiscoveryRequestId requestId,
-        long generation = 1) =>
-        new(
-            CommandProgress.Command,
-            new TargetDiscoveryLifecycle.Active(
-                WorkflowGeneration.From(generation),
-                requestId),
-            new PresentationLifecycle.Stable(
-                PresentationRevision.Initial,
-                new TargetPresentation.Hidden()));
-
-    private static TargetDiscoveryCompleted DiscoverySucceeded(
-        TargetSnapshot snapshot) =>
-        new(
-            snapshot.RequestId,
-            new TargetDiscoveryResult.Succeeded(snapshot.Targets));
-
-    private static TargetDiscoveryCompleted DiscoveryFailed(
-        TargetDiscoveryRequestId requestId) =>
-        new(requestId, new TargetDiscoveryResult.Failed());
-
-    private static NavigationDecision EndCommandSession(
-        NavigationWorkflowState state,
-        CommandSessionExit exit) =>
-        exit switch
-        {
-            CommandSessionExit.Escape => NavigationWorkflow.Decide(
-                state,
-                Gesture("command", "esc"),
-                () => SecondRequestId),
-            CommandSessionExit.BaseLayer => NavigationWorkflow.Decide(
-                state,
-                LayerObserved("base")),
-            CommandSessionExit.Disconnect => NavigationWorkflow.Decide(
-                state,
-                new KeyboardLayerUnavailable(KanataConnectionId.New())),
-            _ => throw new ArgumentOutOfRangeException(nameof(exit), exit, null),
+            Presentation = confirmed
+                ? new PresentationLifecycle.Stable(revision, visible)
+                : new PresentationLifecycle.Applying(revision, visible),
         };
 
-    private static KeyboardLayerObserved LayerObserved(string layer) =>
-        new(
-            KanataConnectionId.New(),
-            KanataFrameSequence.From(1),
-            KeyboardLayer.From(layer));
+        var invalidated = closeBeforeOpening
+            ? NavigationWorkflow.CloseKeyboardHints(state, FirstRequestId)
+            : NavigationWorkflow.OpenKeyboardHints(state, SecondRequestId);
 
-    private static GestureObserved Gesture(
-        string context,
-        string key) =>
-        new(
-            KanataConnectionId.New(),
-            KanataFrameSequence.From(1),
-            new GestureToken(context, key));
+        var hide = Assert.Single(
+            invalidated.Effects.OfType<NavigationEffect.ApplyTargetPresentation>());
+        Assert.IsType<TargetPresentation.Hidden>(hide.Presentation);
+        Assert.True(hide.Revision.Value > revision.Value);
+        Assert.Equal(
+            new PresentationLifecycle.Applying(hide.Revision, hide.Presentation),
+            invalidated.State.Presentation);
 
-    private static void AssertExitEffects(
-        IReadOnlyList<NavigationEffect> effects,
-        CommandSessionExit exit,
-        NavigationEffect boundaryEffect)
-    {
-        Assert.Equal(3, effects.Count);
-        switch (exit)
+        var next = closeBeforeOpening
+            ? NavigationWorkflow.OpenKeyboardHints(invalidated.State, SecondRequestId)
+            : invalidated;
+        var presented = NavigationWorkflow.Decide(next.State, DiscoverySucceeded(SecondRequestId));
+
+        var show = Assert.IsType<NavigationEffect.ApplyTargetPresentation>(
+            Assert.Single(presented.Effects));
+        Assert.Equal(
+            SecondRequestId,
+            Assert.IsType<TargetPresentation.Visible>(show.Presentation).Map.RequestId);
+        Assert.True(show.Revision.Value > hide.Revision.Value);
+    }
+
+    private static NavigationWorkflowState ActiveState(TargetDiscoveryRequestId requestId) =>
+        NavigationWorkflowState.Initial with
         {
-            case CommandSessionExit.Escape:
-                Assert.Equal(
-                    "esc",
-                    Assert.IsType<NavigationEffect.ReportCommandInput>(
-                        effects[0]).Token.Key);
-                break;
-            case CommandSessionExit.BaseLayer:
-                Assert.Equal(
-                    "base",
-                    Assert.IsType<NavigationEffect.ReportKeyboardLayer>(
-                        effects[0]).Observation.Layer.Value);
-                break;
-            case CommandSessionExit.Disconnect:
-                Assert.IsType<NavigationEffect.ReportKeyboardLayerUnavailable>(
-                    effects[0]);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(
-                    nameof(exit),
-                    exit,
-                    null);
-        }
+            TargetDiscovery = new TargetDiscoveryLifecycle.Active(requestId),
+        };
 
-        Assert.Equal(boundaryEffect, effects[1]);
-        Assert.IsType<NavigationEffect.ReportCommandSessionEnded>(effects[2]);
-    }
+    private static TargetDiscoveryCompleted DiscoverySucceeded(TargetDiscoveryRequestId requestId) =>
+        new(requestId, new TargetDiscoveryResult.Succeeded([Target]));
 
-    public enum CommandSessionExit
-    {
-        Escape,
-        BaseLayer,
-        Disconnect,
-    }
+    private static TargetPresentation.Visible Visible(TargetDiscoveryRequestId requestId) =>
+        new(new TargetMap(requestId, [new LabeledTarget(TargetLabel.From("a"), Target)]));
 }

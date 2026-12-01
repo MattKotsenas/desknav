@@ -74,7 +74,7 @@ internal sealed class WindowModeBorder : BackgroundService
         {
             // Let the bounded in-flight paint settle before restoring with a fresh budget.
             if (painted != false && await TryPaintAsync(active: false) is null)
-                _logger.LogWarning("Komorebi did not confirm the resting border colours. See the rollback instructions in the Desknav README.");
+                _logger.LogWarning("Komorebi did not confirm the resting border colours. See the shutdown instructions in the Desknav README.");
         }
     }
 

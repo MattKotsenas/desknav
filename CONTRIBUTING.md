@@ -52,9 +52,10 @@ This marks them explicit and puts them in the suite that Cake runs serially.
 Regular repository verification does not run these tests. Windows CI opts in
 after the standard suite and reuses its build.
 
-The overlay smoke launches the real app and WPF fixture. It replays scripted
-Kanata TCP frames and observes on-screen label elements through Windows UI
-Automation. It does not test the physical keyboard hook, pixel-perfect
-rendering, or production performance. Start with the failed assertion and
-process output. CI also annotates assertion failures from the xUnit report.
+The keyboard and overlay smoke tests start the real Desknav host without
+keyboard configuration. They send simulated keystrokes to a fixture through
+the real hook and observe typing, cursor position, and on-screen labels. They
+do not measure physical keyboard input, pixel-perfect rendering, or
+production performance. Start with the failed assertion and process output.
+CI also annotates assertion failures from the xUnit report.
 Find that report and any fixture screenshots under `artifacts/desktop-smoke/`.

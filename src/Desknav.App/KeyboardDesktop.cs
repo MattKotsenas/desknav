@@ -58,7 +58,7 @@ internal class KeyboardDesktop
         Func<bool>? admit = null)
     {
         // Never release a modifier owned by the physical keyboard just to
-        // recreate a Kanata unmod macro.
+        // release and restore modifiers held by the user.
         var hasModifiedChord = shortcut.First.Modifiers != ShortcutModifiers.None
             || shortcut.Remaining.Any(static chord => chord.Modifiers != ShortcutModifiers.None);
         if (hasModifiedChord && (ModifierDown(0x10) || ModifierDown(0x11) || ModifierDown(0x12)
