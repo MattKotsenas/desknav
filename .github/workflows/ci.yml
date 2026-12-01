@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/keyboard-input-state-machine
 
 permissions:
   contents: read
@@ -28,6 +29,20 @@ jobs:
         with:
           project-path: eng/build.csproj
           target: All
+
+      - name: Install pinned Komorebi for desktop smoke
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP/komorebi.zip"
+          Invoke-WebRequest 'https://github.com/LGUG2Z/komorebi/releases/download/v0.1.41/komorebi-0.1.41-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '838b1cbe551dbfada306a91e23fd536f8cea059ff619ad98495379e5228055b9') {
+            throw 'The Komorebi archive did not match its pinned SHA-256.'
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
+          $manager = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebi.exe | Select-Object -First 1
+          if (!$manager) { throw 'Komorebi executable not found.' }
+          $manager.DirectoryName >> $env:GITHUB_PATH
+          "DESKNAV_SMOKE_KOMOREBI_EXE=$($manager.FullName)" >> $env:GITHUB_ENV
 
       - name: Desktop smoke
         timeout-minutes: 3
