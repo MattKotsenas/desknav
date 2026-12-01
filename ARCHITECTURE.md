@@ -21,6 +21,12 @@ The keyboard machine classifies the foreground app at command entry. The
 output boundary checks the captured window again before emitting keys. This check
 rejects known focus changes; it is not atomic with Windows input injection.
 
+Window reacquisition runs one sweep at a time, separate from other keyboard
+effects. It uses the legacy focus workaround, then checks focus before each
+`manage` request. Komorebi resolves the foreground window when it handles the
+request, so a focus change in between can still redirect it. Without a usable
+state snapshot, Desknav retiles but does not attempt to manage windows.
+
 In pointer mode, the hook publishes the latest held controls to a pointer
 worker. Release, mode exit, and hint entry clear controls before the next
 tick reads them. An OS event already in flight can still finish. The worker

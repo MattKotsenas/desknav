@@ -29,7 +29,8 @@ internal sealed class RuntimeGuardian : ReceiveActor
         RuntimeOutcome outcome,
         KeyboardDesktop? keyboardDesktop = null,
         KeyboardHintPublication? keyboardHints = null,
-        TeamsCallSurface? teamsSurface = null)
+        TeamsCallSurface? teamsSurface = null,
+        WindowReacquisition? reacquisition = null)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -57,10 +58,17 @@ internal sealed class RuntimeGuardian : ReceiveActor
         }
         else
         {
+            ArgumentNullException.ThrowIfNull(reacquisition);
+            var stopping = applicationLifetime.ApplicationStopping;
             var commands = Context.ActorOf(
                 Props.Create(() => new KeyboardCommandActor(keyboardDesktop)),
                 "keyboard-commands");
             Context.Watch(commands);
+            var sweep = Context.ActorOf(
+                Props.Create(() => new WindowReacquisitionActor(reacquisition, stopping)),
+                "window-reacquisition");
+            Context.Watch(sweep);
+            Receive<KeyboardCommand.ReacquireWindows>(sweep.Forward);
             ArgumentNullException.ThrowIfNull(teamsSurface);
             var teams = Context.ActorOf(
                 Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop)),

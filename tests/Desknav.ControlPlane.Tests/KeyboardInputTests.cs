@@ -287,6 +287,20 @@ public sealed class KeyboardInputTests
         Assert.False(Tap(keyboard, KeyboardKey.J).Swallow);
     }
 
+    [Fact]
+    public void AdminReacquireDispatchesOnlyInAdminModeAndReturnsToTyping()
+    {
+        var keyboard = new KeyboardInput();
+        Assert.False(Tap(keyboard, KeyboardKey.R).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.Null(Tap(keyboard, KeyboardKey.R).Command);
+        Assert.True(Tap(keyboard, KeyboardKey.A).Swallow);
+        var decision = Tap(keyboard, KeyboardKey.R);
+        Assert.True(decision.Swallow);
+        Assert.IsType<KeyboardCommand.ReacquireWindows>(decision.Command);
+        Assert.False(Tap(keyboard, KeyboardKey.R).Swallow);
+    }
+
     private static KeyboardDecision Tap(
         KeyboardInput keyboard,
         KeyboardKey key,

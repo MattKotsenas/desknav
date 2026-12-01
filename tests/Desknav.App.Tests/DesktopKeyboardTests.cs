@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 
+using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 using System.Threading.Channels;
 using System.Windows.Threading;
@@ -24,6 +25,7 @@ public sealed partial class DesktopOverlayTests
         using var terminal = Start("Desknav.UIAutomation.Fixture", reportKeys: true);
         using var other = Start("Desknav.UIAutomation.Fixture", reportKeys: true);
         var desktop = new RecordingKeyboardDesktop();
+        var komorebi = new PausedSweepClient();
 
         try
         {
@@ -34,7 +36,11 @@ public sealed partial class DesktopOverlayTests
 
             using var host = DesknavRuntime
                 .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
-                .ConfigureServices((_, services) => services.AddSingleton<KeyboardDesktop>(desktop))
+                .ConfigureServices((_, services) =>
+                {
+                    services.AddSingleton<KeyboardDesktop>(desktop);
+                    services.AddSingleton<KomorebiClient>(komorebi);
+                })
                 .Build();
             await host.StartAsync(token);
             try
@@ -50,6 +56,18 @@ public sealed partial class DesktopOverlayTests
                 await ReadTyping(terminal);
                 await CheckPointer(terminalWindow);
                 desktop.FinishFocus.SetResult();
+
+                Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcA, KeyCode.VcR);
+                await komorebi.ReadingState.Task.WaitAsync(token);
+                Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token));
+                Tap(terminalWindow, KeyCode.VcX);
+                await ReadTyping(terminal);
+                Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
+                Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token));
+                Assert.False(komorebi.Retiled.Task.IsCompleted);
+                komorebi.FinishState.SetResult();
+                await komorebi.Retiled.Task.WaitAsync(token);
 
                 Tap(terminalWindow, KeyCode.VcCapsLock);
                 Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token));
@@ -326,6 +344,29 @@ public sealed partial class DesktopOverlayTests
         {
             Assert.Equal(UioHookResult.Success, simulator.SimulateKeyPress(key));
             Assert.Equal(UioHookResult.Success, simulator.SimulateKeyRelease(key));
+        }
+    }
+
+    private sealed class PausedSweepClient : KomorebiClient
+    {
+        internal TaskCompletionSource ReadingState { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource FinishState { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Retiled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal override async Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
+        {
+            switch (Assert.Single(arguments))
+            {
+                case "state":
+                    ReadingState.TrySetResult();
+                    await FinishState.Task.WaitAsync(cancellationToken);
+                    return ""; // Incomplete state: retile without moving focus.
+                case "retile":
+                    Retiled.TrySetResult();
+                    return "";
+                default:
+                    throw new InvalidOperationException("Unexpected sweep command.");
+            }
         }
     }
 

@@ -68,6 +68,7 @@ internal abstract record KeyboardCommand
     internal sealed record Click(bool Right) : KeyboardCommand;
     internal sealed record JoinTeamsCall(nint EntryWindow) : KeyboardCommand;
     internal sealed record LeaveTeamsCall : KeyboardCommand;
+    internal sealed record ReacquireWindows : KeyboardCommand;
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
     internal sealed record AppShortcut(nint Window, ShortcutChord First, params ImmutableArray<ShortcutChord> Remaining) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
@@ -190,8 +191,13 @@ internal sealed class KeyboardInput
             }
         }
 
-        if (_mode == Mode.Admin && key == KeyboardKey.J)
-            return CompleteWindowCommand(new KeyboardCommand.JoinTeamsCall(_entryWindow.Handle));
+        if (_mode == Mode.Admin)
+        {
+            if (key == KeyboardKey.J)
+                return CompleteWindowCommand(new KeyboardCommand.JoinTeamsCall(_entryWindow.Handle));
+            if (key == KeyboardKey.R)
+                return CompleteWindowCommand(new KeyboardCommand.ReacquireWindows());
+        }
 
         if (KomorebiBinding(key) is { } command)
             return CompleteWindowCommand(command);
