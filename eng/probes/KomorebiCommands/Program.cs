@@ -99,7 +99,9 @@ internal static class Program
                         }
                     }
 
-                    foreach (var transport in Enum.GetValues<Transport>())
+                    // Run the no-wait comparison last: an unobserved effect
+                    // must not carry over into another transport's result.
+                    foreach (var transport in new[] { Transport.Cli, Transport.WaitForEof, Transport.WriteAndClose })
                     {
                         var passed = 0;
                         for (var i = 0; i < 24; i++)
@@ -122,11 +124,13 @@ internal static class Program
                             }
                             catch (TimeoutException ex)
                             {
-                                if (passed == i)
-                                    Console.WriteLine($"::warning::{ex.Message} Focus correct: {GetForegroundWindow() == other}; tiles swapped: {(otherWasLeft ? X(other) > X(from) : X(other) < X(from))}.");
+                                Console.WriteLine($"::warning::{ex.Message} Focus correct: {GetForegroundWindow() == other}; tiles swapped: {(otherWasLeft ? X(other) > X(from) : X(other) < X(from))}.");
+                                break;
                             }
                         }
-                        checks[$"{transport} rapid pairs"] = $"{passed}/24";
+                        checks[$"{transport} rapid pairs (stop at first miss)"] = $"{passed}/24";
+                        Require(passed == 24 || transport == Transport.WriteAndClose,
+                            $"{transport} missed a rapid pair. See the recorded observations.");
                     }
                 }
                 finally
