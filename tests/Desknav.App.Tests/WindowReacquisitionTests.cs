@@ -264,6 +264,38 @@ public sealed class WindowReacquisitionTests
         sweep.FocusGate.Exit();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OrdinaryCommandsStayExcludedUntilDeferredRestorationSettles(bool restored)
+    {
+        var sweep = new Scenario(Window(20))
+        {
+            FailCommand = "manage",
+            AllowFocus = handle => handle != 10,
+        };
+        var restoredWhileExcluded = false;
+        sweep.OnSettle = () =>
+        {
+            if (sweep.Effects.LastOrDefault() == "focus:10")
+            {
+                Assert.Equal(20, sweep.Foreground);
+                Assert.False(sweep.FocusGate.TryEnter());
+                if (restored)
+                    sweep.Foreground = 10;
+                restoredWhileExcluded = true;
+            }
+        };
+
+        await sweep.RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(restoredWhileExcluded);
+        Assert.Equal(restored ? 10 : 20, sweep.Foreground);
+        Assert.Equal(["state", "focus:20", "manage:20", "focus:10", "retile"], sweep.Effects);
+        Assert.True(sweep.FocusGate.TryEnter());
+        sweep.FocusGate.Exit();
+    }
+
     private static SweepWindow Window(nint handle) =>
         new(new(handle, 1, 1), "An application", "demo", 800, 600,
             Visible: true, Cloaked: false, Child: false, ToolWindow: false, NoActivate: false);

@@ -18,6 +18,7 @@ internal sealed class SharpHookKeyboardService(
     KeyboardDesktop desktop,
     KeyboardHintPublication hints,
     WindowModeBorder border,
+    IHostApplicationLifetime applicationLifetime,
     ILogger<SharpHookKeyboardService> log)
     : BackgroundService
 {
@@ -26,8 +27,11 @@ internal sealed class SharpHookKeyboardService(
 
     internal Task Ready => _ready.Task;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken serviceStopping)
     {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(
+            serviceStopping, applicationLifetime.ApplicationStopping);
+        var stoppingToken = stopping.Token;
         var recipient = runtime.ActorRef;
         var input = new KeyboardInput();
         TargetDiscoveryRequestId? selectedHint = null;

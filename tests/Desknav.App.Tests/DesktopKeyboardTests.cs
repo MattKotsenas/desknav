@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 
@@ -7,6 +8,7 @@ using System.Threading.Channels;
 using System.Windows.Threading;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 using SharpHook.Data;
 using SharpHook.Simulation;
@@ -99,6 +101,7 @@ public sealed partial class DesktopOverlayTests
                 Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcC);
                 await ReadKeys(other, "down:LeftCtrl", "down:LeftShift", "down:O", "up:O", "up:LeftShift", "up:LeftCtrl");
                 await Focus(terminalWindow);
+                await CheckPointerStopsWhenShutdownStarts(host, terminalWindow);
             }
             finally
             {
@@ -146,6 +149,42 @@ public sealed partial class DesktopOverlayTests
         {
             await StopAsync(other);
             await StopAsync(terminal);
+        }
+
+        async Task CheckPointerStopsWhenShutdownStarts(IHost host, nint window)
+        {
+            var clicks = new ConcurrentQueue<bool>();
+            var firstClick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseClick = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            desktop.OnClick = right =>
+            {
+                clicks.Enqueue(right);
+                if (!right)
+                {
+                    firstClick.TrySetResult();
+                    releaseClick.Task.WaitAsync(token).GetAwaiter().GetResult();
+                }
+            };
+
+            try
+            {
+                Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcSemicolon);
+                await firstClick.Task.WaitAsync(token);
+                Assert.Equal([false], clicks);
+                Tap(window, KeyCode.VcQuote);
+                var service = host.Services.GetRequiredService<SharpHookKeyboardService>();
+
+                // Signal the host but do not call StopAsync until the hook and
+                // pointer worker have themselves observed ApplicationStopping.
+                host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+                releaseClick.SetResult();
+                await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5), token);
+                Assert.Equal([false], clicks);
+            }
+            finally
+            {
+                releaseClick.TrySetResult();
+            }
         }
 
         async Task CheckPointer(nint window)
@@ -404,9 +443,18 @@ public sealed partial class DesktopOverlayTests
         internal nint TerminalWindow { get; set; }
         internal nint TeamsWindow { get; set; }
         internal Action? BeforeHintPoint { get; init; }
+        internal Action<bool>? OnClick { get; set; }
         internal Channel<nint> EntryWindows { get; } = Channel.CreateUnbounded<nint>();
 
         internal override bool AcceptSimulatedInput => true;
+
+        internal override void ClickPointer(bool right)
+        {
+            if (OnClick is { } click)
+                click(right);
+            else
+                base.ClickPointer(right);
+        }
 
         internal override void PointAt(PhysicalPoint point)
         {

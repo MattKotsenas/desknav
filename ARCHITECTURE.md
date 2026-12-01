@@ -24,7 +24,10 @@ rejects known focus changes; it is not atomic with Windows input injection.
 Window reacquisition runs one sweep at a time. While the sweep reads state,
 ordinary Komorebi shortcuts can still run. During temporary sweep focus, Desknav
 declines those shortcuts rather than dispatching them against the sweep's
-foreground window. The sweep checks focus before each `manage` request, but
+foreground window. After requesting restoration, the sweep gives Windows a
+bounded interval to return focus. If the original window is gone or Windows
+refuses restoration, later shortcuts act on the current foreground. The sweep
+checks focus before each `manage` request, but
 Komorebi resolves the foreground when it handles the request. Without a
 usable state snapshot, Desknav retiles without trying to manage windows.
 Keyboard shortcuts and desktop rules use the same cancellable Komorebi CLI
@@ -50,7 +53,7 @@ coordinator publishes an immutable map only after the overlay acknowledges it.
 The hook accepts labels only against a map with the active request ID, and
 returns to typing when it accepts a point command. The pointer worker
 requests dismissal of that round after the move attempt. Escape dismisses
-the overlay independently; it does not undo a move already in progress.
+the overlay independently; it does not cancel an already accepted move.
 Neither path clicks.
 
 ## Values

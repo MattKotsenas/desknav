@@ -130,6 +130,17 @@ internal sealed class WindowReacquisition
                     && _windows.GetForeground() == owned)
                 {
                     _windows.RequestForeground(original.Handle);
+                    if (_windows.GetForeground() == owned)
+                    {
+                        // Windows can defer restoration. Keep exclusion for one
+                        // bounded settle interval, even during shutdown.
+                        await _settle(CancellationToken.None).ConfigureAwait(false);
+                        if (_windows.GetForeground() == owned)
+                        {
+                            _logger.LogWarning(
+                                "Window reacquisition could not restore foreground; later shortcuts use the current window.");
+                        }
+                    }
                 }
             }
             finally
