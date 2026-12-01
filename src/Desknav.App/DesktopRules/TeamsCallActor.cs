@@ -95,7 +95,7 @@ internal sealed class TeamsCallActor : ReceiveActor
         }
     }
 
-    private static async Task<string> JoinCalendarSelection(
+    internal static async Task<string> JoinCalendarSelection(
         TeamsCallSurface surface, KeyboardDesktop desktop, TeamsJoinWindow calendar,
         nint entryWindow, CancellationToken token)
     {
@@ -119,16 +119,16 @@ internal sealed class TeamsCallActor : ReceiveActor
             }
         }
 
-        if (!surface.IsSameCalendar(calendar, token)
-            || (requestedAt is { } start && time.GetElapsedTime(start) >= FocusBudget))
-        {
-            return "no action: the calendar changed or the focus budget expired";
-        }
+        if (!surface.IsSameCalendar(calendar, token))
+            return "no action: the calendar changed";
 
+        Func<bool>? withinFocusBudget = requestedAt is { } start
+            ? () => time.GetElapsedTime(start) < FocusBudget
+            : null;
         var shortcut = new KeyboardCommand.AppShortcut(calendar.Handle, new(KeyboardKey.J, ShortcutModifiers.Control));
-        return desktop.SendShortcut(shortcut, token)
+        return desktop.SendShortcut(shortcut, token, withinFocusBudget)
             ? "sent the join shortcut to the calendar"
-            : "no action: the calendar was not foreground or a modifier was held";
+            : "no action: the calendar was not foreground, a modifier was held, or the focus budget expired";
     }
 
     internal static async Task<bool> WaitForCalendarForeground(

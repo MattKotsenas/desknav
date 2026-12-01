@@ -113,21 +113,10 @@ public sealed partial class DesktopOverlayTests
             var editorWindow = await ReadTeamsFixtureWindow(editor, token);
             await FocusTeamsFixture(editorWindow, token);
 
-            // A second role materializes after the original prejoin scan.
-            // The real UIA boundary must not invoke the previously unique button.
-            var changing = new FixtureCalls(prejoin)
-            {
-                AfterEnumeration = () =>
-                {
-                    prejoin.StandardInput.WriteLine("add-join-role");
-                    Assert.Equal("join-role-added",
-                        prejoin.StandardOutput.ReadLineAsync(token).AsTask().GetAwaiter().GetResult());
-                },
-            };
-            var changed = await ReadDesktopAsync(() => changing.InvokeJoinOrSelectCalendar(editorWindow, token), token);
-            Assert.IsType<TeamsJoinDecision.Refuse>(changed);
-            await prejoin.StandardInput.WriteLineAsync("remove-join-role".AsMemory(), token);
-            Assert.Equal("join-role-removed", await prejoin.StandardOutput.ReadLineAsync(token));
+            // These changes happen after reading the first prejoin window.
+            // Neither an extra button nor a repurposed button gives permission to join.
+            await AssertRefusesChangedRole(editorWindow, "add-join-role", "join-role-added", "remove-join-role", "join-role-removed");
+            await AssertRefusesChangedRole(editorWindow, "change-join-role", "join-role-changed", "restore-join-role", "join-role-restored");
 
             using var host = DesknavRuntime
                 .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
@@ -153,6 +142,23 @@ public sealed partial class DesktopOverlayTests
         {
             await StopAsync(editor);
             await StopAsync(prejoin);
+        }
+
+        async Task AssertRefusesChangedRole(nint editorWindow, string change, string changed, string undo, string undone)
+        {
+            var changing = new FixtureCalls(prejoin)
+            {
+                AfterEnumeration = () =>
+                {
+                    prejoin.StandardInput.WriteLine(change);
+                    Assert.Equal(changed,
+                        prejoin.StandardOutput.ReadLineAsync(token).AsTask().GetAwaiter().GetResult());
+                },
+            };
+            var decision = await ReadDesktopAsync(() => changing.InvokeJoinOrSelectCalendar(editorWindow, token), token);
+            Assert.IsType<TeamsJoinDecision.Refuse>(decision);
+            await prejoin.StandardInput.WriteLineAsync(undo.AsMemory(), token);
+            Assert.Equal(undone, await prejoin.StandardOutput.ReadLineAsync(token));
         }
     }
 
@@ -191,7 +197,17 @@ public sealed partial class DesktopOverlayTests
                 await calendar.StandardInput.WriteLineAsync("call-title:Chat | Fixture Teams".AsMemory(), token);
                 Assert.Equal("call-title-updated", await calendar.StandardOutput.ReadLineAsync(token));
                 Assert.Equal(calendarWindow, calendar.MainWindowHandle);
-                Assert.False(await ReadDesktopAsync(() => surface.IsSameCalendar(target, token), token));
+                await FocusTeamsFixture(calendarWindow, token);
+                await TeamsCallActor.JoinCalendarSelection(surface, new KeyboardDesktop(), target, calendarWindow, token);
+                Tap(calendarWindow, KeyCode.VcY);
+                Assert.Equal("down:Y", await calendar.StandardOutput.ReadLineAsync(token));
+                Assert.Equal("up:Y", await calendar.StandardOutput.ReadLineAsync(token));
+
+                // Model the budget expiring during the final foreground read.
+                var late = new LateForeground(calendarWindow);
+                Assert.False(late.SendShortcut(new KeyboardCommand.AppShortcut(calendarWindow,
+                    new(KeyboardKey.J, ShortcutModifiers.Control)), token, () => !late.BudgetExpired));
+                Assert.True(late.BudgetExpired);
             }
             finally
             {
@@ -225,6 +241,17 @@ public sealed partial class DesktopOverlayTests
 
         internal override DesktopApp ClassifyWindow(nint window) =>
             window == chatWindow ? DesktopApp.Teams : DesktopApp.Other;
+    }
+
+    private sealed class LateForeground(nint window) : KeyboardDesktop
+    {
+        internal bool BudgetExpired { get; private set; }
+
+        internal override nint ForegroundHandle()
+        {
+            BudgetExpired = true;
+            return window;
+        }
     }
 
     private sealed class FixtureCalls(params Process[] fixtures) : TeamsCallSurface

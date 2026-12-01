@@ -55,7 +55,8 @@ internal partial class TeamsCallSurface
                 || !current.IsReady || current.Controls.Count != 1
                 || current.Controls[0].Pattern is not { } pattern
                 || !Automation.Compare(original.Control.Button, current.Controls[0].Button)
-                || original.Control.Meeting != current.Controls[0].Meeting)
+                || original.Control.Meeting != current.Controls[0].Meeting
+                || original.Control.AutomationId != current.Controls[0].AutomationId)
             {
                 return new TeamsJoinDecision.Refuse("the identified meeting or its join controls changed during lookup");
             }
@@ -107,12 +108,13 @@ internal partial class TeamsCallSurface
             // A named row without a readable owner or Invoke pattern is
             // evidence of an incomplete scan, not of one fewer meeting.
             ready &= pattern is not null && (!calendar || !string.IsNullOrEmpty(meeting));
-            controls.Add(new JoinControl(element, pattern, meeting));
+            controls.Add(new JoinControl(element, pattern, meeting, element.Current.AutomationId));
         }
         return (controls, ready);
     }
 
-    private sealed record JoinControl(AutomationElement Button, InvokePattern? Pattern, string? Meeting);
+    private sealed record JoinControl(
+        AutomationElement Button, InvokePattern? Pattern, string? Meeting, string AutomationId);
 
     private static PropertyCondition ByAutomationId(string id) =>
         new(AutomationElement.AutomationIdProperty, id);

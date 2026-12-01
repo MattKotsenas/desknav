@@ -84,7 +84,9 @@ internal class KeyboardDesktop
             throw new InvalidOperationException($"komorebic {command.Verb} exited with code {process.ExitCode}.");
     }
 
-    internal bool SendShortcut(KeyboardCommand.AppShortcut shortcut, CancellationToken cancellationToken = default)
+    internal bool SendShortcut(
+        KeyboardCommand.AppShortcut shortcut, CancellationToken cancellationToken = default,
+        Func<bool>? admit = null)
     {
         // Never release a modifier owned by the physical keyboard just to
         // recreate a Kanata unmod macro.
@@ -106,6 +108,8 @@ internal class KeyboardDesktop
             return false;
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (admit is not null && !admit())
+            return false;
         if (SendInput((uint)batch.Length, batch, Marshal.SizeOf<Input>()) != batch.Length)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not send the complete app shortcut.");
 

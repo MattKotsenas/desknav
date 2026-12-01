@@ -8,6 +8,7 @@ public partial class MainWindow : Window
 {
     private int _hangUps;
     private int _callMenus;
+    private System.Windows.Controls.Button? _originalJoin;
     private System.Windows.Controls.Button? _secondJoinRole;
 
     public MainWindow()
@@ -25,7 +26,7 @@ public partial class MainWindow : Window
         {
             Title = "Meeting join | Fixture meeting";
             AddJoinControl("prejoin-join-button-extra", "Other control", "wrong-join");
-            AddJoinControl("prejoin-join-button", "Join now", "joined-prejoin");
+            _originalJoin = AddJoinControl("prejoin-join-button", "Join now", "joined-prejoin");
         }
         else if (argument == "calendar")
         {
@@ -141,6 +142,16 @@ public partial class MainWindow : Window
                     Dispatcher.Invoke(() => _secondJoinRole = AddJoinControl(
                         "prejoin-join-event-as-attendee-button", "Join as attendee", "wrong-join"));
                     SignalReady("join-role-added");
+                    break;
+                case "change-join-role":
+                    Dispatcher.Invoke(() => System.Windows.Automation.AutomationProperties.SetAutomationId(
+                        _originalJoin!, "prejoin-join-event-as-attendee-button"));
+                    SignalReady("join-role-changed");
+                    break;
+                case "restore-join-role":
+                    Dispatcher.Invoke(() => System.Windows.Automation.AutomationProperties.SetAutomationId(
+                        _originalJoin!, "prejoin-join-button"));
+                    SignalReady("join-role-restored");
                     break;
                 case "remove-join-role":
                     Dispatcher.Invoke(() => ((System.Windows.Controls.StackPanel)Content).Children.Remove(_secondJoinRole!));
