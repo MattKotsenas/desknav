@@ -62,6 +62,16 @@ jobs:
             exit $result
           }
 
+      - name: Check live Komorebi smoke ran
+        shell: pwsh
+        run: |
+          $report = [xml](Get-Content 'artifacts/desktop-smoke/results.xml' -Raw)
+          $test = $report.SelectSingleNode('//test[contains(@name,"ReadsLiveKomorebiStateAndEventsAndRestoresBorderColours")]')
+          if (!$test -or $test.GetAttribute('result') -ne 'Pass') {
+            throw 'The live Komorebi smoke was not recorded as passing.'
+          }
+          Write-Output "::notice::Live Komorebi state, notifications, and border restoration passed."
+
       - name: Upload desktop smoke evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
