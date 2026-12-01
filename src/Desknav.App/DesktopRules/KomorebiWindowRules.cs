@@ -1,0 +1,43 @@
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Desknav.App.DesktopRules;
+
+internal sealed class KomorebiWindowRules : BackgroundService
+{
+    private readonly KomorebiEventReader _reader;
+    private readonly TeamsWindowPlacement _teams;
+    private readonly SerenaDashboardRule _serena;
+    private readonly Action? _refreshBorder;
+
+    public KomorebiWindowRules(
+        KomorebiEventReader reader, KomorebiClient client, KeyboardDesktop desktop,
+        WindowModeBorder border, ILogger<KomorebiWindowRules> logger)
+        : this(reader, client, new WindowRuleDesktop(desktop), TimeProvider.System, logger, border.Refresh) { }
+
+    internal KomorebiWindowRules(
+        KomorebiEventReader reader, KomorebiClient client, WindowRuleDesktop desktop, TimeProvider time, ILogger logger,
+        Action? refreshBorder = null)
+    {
+        _reader = reader;
+        _refreshBorder = refreshBorder;
+        _teams = new TeamsWindowPlacement(client, desktop, time, logger);
+        _serena = new SerenaDashboardRule(desktop, logger);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await using var teams = _teams;
+        await _reader.RunAsync(Receive, teams.Reset, stoppingToken);
+    }
+
+    private Task Receive(KomorebiEvent notification, CancellationToken cancellationToken)
+    {
+        if (notification.Kind is ("AddSubscriberPipe" or "TogglePause") && notification.State?.IsPaused == false)
+            _refreshBorder?.Invoke();
+
+        _ = _teams.Observe(notification, cancellationToken);
+        _serena.Observe(notification);
+        return Task.CompletedTask;
+    }
+}

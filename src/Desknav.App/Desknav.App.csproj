@@ -15,6 +15,10 @@
     <PackageReference Include="SharpHook" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="KEYMAP.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>

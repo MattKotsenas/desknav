@@ -4,6 +4,7 @@ using Akka.Hosting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
+using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 
 using SharpHook;
@@ -16,6 +17,7 @@ internal sealed class SharpHookKeyboardService(
     RuntimeOutcome outcome,
     KeyboardDesktop desktop,
     KeyboardHintPublication hints,
+    WindowModeBorder border,
     ILogger<SharpHookKeyboardService> log)
     : BackgroundService
 {
@@ -91,8 +93,11 @@ internal sealed class SharpHookKeyboardService(
             var label = args.Data.RawCode is >= 'A' and <= 'Z'
                 ? (char)(args.Data.RawCode + ('a' - 'A'))
                 : default;
+            var wasWindowMode = input.InWindowMode;
             var decision = input.Handle(key, down, readForeground, identity, label, hints.Read());
             args.SuppressEvent = decision.Swallow;
+            if (wasWindowMode != input.InWindowMode)
+                border.Publish(input.InWindowMode);
             var gesture = decision.Command is KeyboardCommand.Click or KeyboardCommand.Scroll or KeyboardCommand.PointAtHint
                 ? decision.Command
                 : null;

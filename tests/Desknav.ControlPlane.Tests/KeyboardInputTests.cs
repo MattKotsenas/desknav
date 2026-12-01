@@ -301,6 +301,63 @@ public sealed class KeyboardInputTests
         Assert.False(Tap(keyboard, KeyboardKey.R).Swallow);
     }
 
+    [Theory]
+    [InlineData('H', "Hiyo")]
+    [InlineData('O', "Horns")]
+    public void AdminSoundReturnsToTyping(char letter, string sound)
+    {
+        var key = (KeyboardKey)letter;
+        var keyboard = new KeyboardInput();
+        Assert.False(Tap(keyboard, key).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.A).Swallow);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.PlaySound(Enum.Parse<DesktopSound>(sound))),
+            Tap(keyboard, key));
+        Assert.False(Tap(keyboard, key).Swallow);
+    }
+
+    [Fact]
+    public void KeymapReturnsToTypingInOneShotModeAndKeepsStickyMode()
+    {
+        var keyboard = new KeyboardInput();
+        const KeyboardKey slash = KeyboardKey.Slash;
+        Assert.False(Tap(keyboard, slash).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.OpenKeymap()), Tap(keyboard, slash));
+        Assert.False(Tap(keyboard, slash).Swallow);
+
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.D).Swallow);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.OpenKeymap()), Tap(keyboard, slash));
+        Assert.Equal(new KeyboardCommand.Komorebi("move", "left"), Tap(keyboard, KeyboardKey.H).Command);
+    }
+
+    [Fact]
+    public void WindowModeBorderStateTracksWindowSubmodesButNotPointerOrHints()
+    {
+        var keyboard = new KeyboardInput();
+        Assert.False(keyboard.InWindowMode);
+        Tap(keyboard, KeyboardKey.CapsLock);
+        Assert.True(keyboard.InWindowMode);
+        Tap(keyboard, KeyboardKey.F);
+        Assert.True(keyboard.InWindowMode);
+        Tap(keyboard, KeyboardKey.H);
+        Assert.False(keyboard.InWindowMode);
+
+        Tap(keyboard, KeyboardKey.CapsLock);
+        Tap(keyboard, KeyboardKey.CapsLock);
+        Tap(keyboard, KeyboardKey.F);
+        Tap(keyboard, KeyboardKey.H);
+        Assert.True(keyboard.InWindowMode);
+        Tap(keyboard, KeyboardKey.Space);
+        Assert.False(keyboard.InWindowMode);
+        Tap(keyboard, KeyboardKey.F);
+        Assert.False(keyboard.InWindowMode);
+        Tap(keyboard, KeyboardKey.Escape);
+        Assert.False(keyboard.InWindowMode);
+    }
+
     private static KeyboardDecision Tap(
         KeyboardInput keyboard,
         KeyboardKey key,

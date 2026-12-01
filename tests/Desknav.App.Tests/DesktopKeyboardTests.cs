@@ -40,6 +40,9 @@ public sealed partial class DesktopOverlayTests
                 {
                     services.AddSingleton<KeyboardDesktop>(desktop);
                     services.AddSingleton<KomorebiClient>(komorebi);
+                    services.AddSingleton(provider => new WindowModeBorder(
+                        new WindowModeBorderTests.RecordingClient(),
+                        provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WindowModeBorder>>()));
                 })
                 .Build();
             await host.StartAsync(token);
@@ -355,8 +358,11 @@ public sealed partial class DesktopOverlayTests
 
         internal override async Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
         {
-            switch (Assert.Single(arguments))
+            switch (arguments[0])
             {
+                case "subscribe-pipe":
+                case "unsubscribe-pipe":
+                    return "";
                 case "state":
                     ReadingState.TrySetResult();
                     await FinishState.Task.WaitAsync(cancellationToken);

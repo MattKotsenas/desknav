@@ -30,7 +30,8 @@ internal sealed class RuntimeGuardian : ReceiveActor
         KeyboardDesktop? keyboardDesktop = null,
         KeyboardHintPublication? keyboardHints = null,
         TeamsCallSurface? teamsSurface = null,
-        WindowReacquisition? reacquisition = null)
+        WindowReacquisition? reacquisition = null,
+        LocalDesktopActions? localActions = null)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -59,9 +60,10 @@ internal sealed class RuntimeGuardian : ReceiveActor
         else
         {
             ArgumentNullException.ThrowIfNull(reacquisition);
+            ArgumentNullException.ThrowIfNull(localActions);
             var stopping = applicationLifetime.ApplicationStopping;
             var commands = Context.ActorOf(
-                Props.Create(() => new KeyboardCommandActor(keyboardDesktop)),
+                Props.Create(() => new KeyboardCommandActor(keyboardDesktop, localActions)),
                 "keyboard-commands");
             Context.Watch(commands);
             var sweep = Context.ActorOf(

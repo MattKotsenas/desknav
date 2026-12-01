@@ -8,11 +8,13 @@ internal sealed record KomorebiWindow(nint Handle, string Executable, string Tit
 
 internal sealed class KomorebiState
 {
-    private KomorebiState(List<KomorebiWindow> windows, nint? focusedHandle, List<PhysicalRect?> monitorBounds)
+    private KomorebiState(List<KomorebiWindow> windows, Focus? focus, List<PhysicalRect?> monitorBounds, bool? paused)
     {
         TrackedHandles = windows.Select(window => window.Handle).ToFrozenSet();
         Windows = windows.AsReadOnly();
-        FocusedHandle = focusedHandle;
+        FocusedHandle = focus?.Window.Handle;
+        FocusedTile = focus is { IsTile: true } ? focus.Window.Handle : null;
+        IsPaused = paused;
         MonitorBounds = monitorBounds.AsReadOnly();
     }
 
@@ -21,6 +23,10 @@ internal sealed class KomorebiState
     public IReadOnlyList<KomorebiWindow> Windows { get; }
 
     public nint? FocusedHandle { get; }
+
+    public nint? FocusedTile { get; }
+
+    public bool? IsPaused { get; }
 
     public IReadOnlyList<PhysicalRect?> MonitorBounds { get; }
 
@@ -35,23 +41,29 @@ internal sealed class KomorebiState
         var windows = new List<KomorebiWindow>();
         var bounds = new List<PhysicalRect?>();
         var focused = ReadRing(state, "monitors", ReadMonitor);
-        return new KomorebiState(windows, focused?.Handle, bounds);
+        var paused = Optional(state, "is_paused")?.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => (bool?)null,
+        };
+        return new KomorebiState(windows, focused, bounds, paused);
 
-        KomorebiWindow? ReadMonitor(JsonElement monitor)
+        Focus? ReadMonitor(JsonElement monitor)
         {
             bounds.Add(ReadBounds(monitor));
             return ReadRing(monitor, "workspaces", ReadWorkspace);
         }
 
-        KomorebiWindow? ReadWorkspace(JsonElement workspace)
+        Focus? ReadWorkspace(JsonElement workspace)
         {
             var layer = Required(workspace, "layer", JsonValueKind.String).Deserialize<string>();
-            var tiled = ReadRing(workspace, "containers", ReadContainer);
-            var floating = ReadRing(workspace, "floating_windows", ReadWindow);
+            var tiled = ReadRing(workspace, "containers", container => ReadContainer(container, isTile: true));
+            var floating = ReadRing(workspace, "floating_windows", window => ReadWindow(window, isTile: false));
             var monocle = Optional(workspace, "monocle_container");
-            var monocleFocus = monocle is { } container ? ReadContainer(container) : null;
+            var monocleFocus = monocle is { } container ? ReadContainer(container, isTile: false) : null;
             var maximized = Optional(workspace, "maximized_window");
-            var maximizedFocus = maximized is { } window ? ReadWindow(window) : null;
+            var maximizedFocus = maximized is { } window ? ReadWindow(window, isTile: false) : null;
 
             return layer switch
             {
@@ -62,13 +74,14 @@ internal sealed class KomorebiState
             };
         }
 
-        KomorebiWindow? ReadContainer(JsonElement container) => ReadRing(container, "windows", ReadWindow);
+        Focus? ReadContainer(JsonElement container, bool isTile) =>
+            ReadRing(container, "windows", window => ReadWindow(window, isTile));
 
-        KomorebiWindow ReadWindow(JsonElement element)
+        Focus ReadWindow(JsonElement element, bool isTile)
         {
             var window = ParseWindow(element);
             windows.Add(window);
-            return window;
+            return new Focus(window, isTile);
         }
     }
 
@@ -83,8 +96,10 @@ internal sealed class KomorebiState
         return new KomorebiWindow((nint)value, ReadText(window, "exe"), ReadText(window, "title"));
     }
 
-    private static KomorebiWindow? ReadRing(
-        JsonElement parent, string name, Func<JsonElement, KomorebiWindow?> readElement)
+    private sealed record Focus(KomorebiWindow Window, bool IsTile);
+
+    private static Focus? ReadRing(
+        JsonElement parent, string name, Func<JsonElement, Focus?> readElement)
     {
         var ring = Required(parent, name, JsonValueKind.Object);
         var elements = Required(ring, "elements", JsonValueKind.Array);
@@ -93,7 +108,7 @@ internal sealed class KomorebiState
             throw new JsonException($"Invalid Komorebi focus index for '{name}'.");
         }
 
-        KomorebiWindow? result = null;
+        Focus? result = null;
         ulong index = 0;
         foreach (var element in elements.EnumerateArray())
         {
