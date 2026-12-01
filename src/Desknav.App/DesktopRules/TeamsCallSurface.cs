@@ -48,8 +48,9 @@ internal class TeamsCallSurface
         if (selected is null)
             return meetingTitle is null ? HangUpResult.Missing : HangUpResult.Unreadable;
 
+        // Admit the action at this final check. UIA cannot cancel an admitted
+        // invoke, and an error does not tell us whether it already acted.
         cancellationToken.ThrowIfCancellationRequested();
-        // If Invoke fails, the action's outcome may be unknown. Never retry it.
         selected.Invoke();
         return HangUpResult.Invoked;
     }

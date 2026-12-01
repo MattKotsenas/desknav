@@ -30,6 +30,17 @@ public sealed partial class DesktopOverlayTests
             var surface = new FixtureCalls(first, second);
             var ambiguous = await ReadDesktopAsync(() => surface.TryHangUp(token), token);
             Assert.Equal(HangUpResult.Ambiguous, ambiguous);
+            Assert.Equal((0, 0), await ReadCallStatus(first));
+            Assert.Equal((0, 0), await ReadCallStatus(second));
+
+            await second.StandardInput.WriteLineAsync("call-title:First call".AsMemory(), token);
+            Assert.Equal("call-title-updated", await second.StandardOutput.ReadLineAsync(token));
+            var grouped = await ReadDesktopAsync(() => surface.TryHangUp(token), token);
+            Assert.Equal(HangUpResult.Invoked, grouped);
+            var firstBaseline = await ReadCallStatus(first);
+            var secondBaseline = await ReadCallStatus(second);
+            Assert.Equal(1, firstBaseline.HangUps + secondBaseline.HangUps);
+            Assert.Equal(0, firstBaseline.Menus + secondBaseline.Menus);
             await StopAsync(second);
 
             _ = SetForegroundWindow(chatWindow);
@@ -52,7 +63,7 @@ public sealed partial class DesktopOverlayTests
                 // The adjacent control has an ID with the same prefix. Only
                 // invocation of the exact button emits this message.
                 Assert.Equal("hang-up", await first.StandardOutput.ReadLineAsync(token));
-                // The provider may activate the window as a side effect of Invoke.
+                Assert.Equal((firstBaseline.HangUps + 1, 0), await ReadCallStatus(first));
             }
             finally
             {
@@ -64,6 +75,24 @@ public sealed partial class DesktopOverlayTests
             await StopAsync(chat);
             await StopAsync(second);
             await StopAsync(first);
+        }
+
+        async Task<(int HangUps, int Menus)> ReadCallStatus(Process fixture)
+        {
+            await fixture.StandardInput.WriteLineAsync("call-status".AsMemory(), token);
+            string? response;
+            do
+            {
+                response = await fixture.StandardOutput.ReadLineAsync(token);
+            }
+            while (response is "hang-up" or "call-menu");
+
+            Assert.NotNull(response);
+            var fields = response.Split(':');
+            Assert.Equal("call-status", fields[0]);
+            Assert.Equal(3, fields.Length);
+            return (int.Parse(fields[1], System.Globalization.CultureInfo.InvariantCulture),
+                int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture));
         }
 
         async Task<nint> ReadWindow(Process fixture)

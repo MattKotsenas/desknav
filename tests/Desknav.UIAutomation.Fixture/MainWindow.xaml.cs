@@ -6,6 +6,9 @@ namespace Desknav.UIAutomation.Fixture;
 
 public partial class MainWindow : Window
 {
+    private int _hangUps;
+    private int _callMenus;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -46,7 +49,14 @@ public partial class MainWindow : Window
     {
         var button = new System.Windows.Controls.Button { Content = signal };
         System.Windows.Automation.AutomationProperties.SetAutomationId(button, automationId);
-        button.Click += (_, _) => Console.WriteLine(signal);
+        button.Click += (_, _) =>
+        {
+            if (signal == "hang-up")
+                _hangUps++;
+            else
+                _callMenus++;
+            Console.WriteLine(signal);
+        };
         ((System.Windows.Controls.StackPanel)Content).Children.Add(button);
     }
 
@@ -100,6 +110,14 @@ public partial class MainWindow : Window
                             Top = -100_000;
                         });
                     SignalReady("moved-offscreen");
+                    break;
+                case "call-status":
+                    Console.WriteLine(Dispatcher.Invoke(
+                        () => $"call-status:{_hangUps}:{_callMenus}", DispatcherPriority.ContextIdle));
+                    break;
+                case var title when title.StartsWith("call-title:", StringComparison.Ordinal):
+                    Dispatcher.Invoke(() => Title = title["call-title:".Length..]);
+                    SignalReady("call-title-updated");
                     break;
                 default:
                     Dispatcher.Invoke(Close);
