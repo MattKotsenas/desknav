@@ -10,6 +10,14 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ContentRendered += HandleContentRendered;
+        var argument = Environment.GetCommandLineArgs().ElementAtOrDefault(1);
+        if (argument is not null && argument.StartsWith("call:", StringComparison.Ordinal))
+        {
+            Title = argument["call:".Length..];
+            AddCallControl("hangup-button-more-options", "call-menu");
+            AddCallControl("hangup-button", "hang-up");
+        }
+
         if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_KEYS") == "1")
         {
             PreviewKeyDown += (_, e) => SignalKey("down", e.Key);
@@ -32,6 +40,14 @@ public partial class MainWindow : Window
                 }
             };
         }
+    }
+
+    private void AddCallControl(string automationId, string signal)
+    {
+        var button = new System.Windows.Controls.Button { Content = signal };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(button, automationId);
+        button.Click += (_, _) => Console.WriteLine(signal);
+        ((System.Windows.Controls.StackPanel)Content).Children.Add(button);
     }
 
     private static nint ReportHorizontalWheel(nint window, int message, nint wParam, nint lParam, ref bool handled)

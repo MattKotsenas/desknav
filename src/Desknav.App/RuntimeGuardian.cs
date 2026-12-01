@@ -3,6 +3,7 @@ using Akka.Event;
 
 using Microsoft.Extensions.Hosting;
 
+using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 using Desknav.UI;
 
@@ -27,7 +28,8 @@ internal sealed class RuntimeGuardian : ReceiveActor
         IHostApplicationLifetime applicationLifetime,
         RuntimeOutcome outcome,
         KeyboardDesktop? keyboardDesktop = null,
-        KeyboardHintPublication? keyboardHints = null)
+        KeyboardHintPublication? keyboardHints = null,
+        TeamsCallSurface? teamsSurface = null)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -59,6 +61,12 @@ internal sealed class RuntimeGuardian : ReceiveActor
                 Props.Create(() => new KeyboardCommandActor(keyboardDesktop)),
                 "keyboard-commands");
             Context.Watch(commands);
+            ArgumentNullException.ThrowIfNull(teamsSurface);
+            var teams = Context.ActorOf(
+                Props.Create(() => new TeamsCallActor(teamsSurface)),
+                "teams-call");
+            Context.Watch(teams);
+            Receive<KeyboardCommand.LeaveTeamsCall>(teams.Forward);
             Receive<KeyboardCommand.OpenHints>(command => coordinator.Tell(command, Self));
             Receive<KeyboardCommand.CloseHints>(command => coordinator.Tell(command, Self));
             Receive<KeyboardCommand>(commands.Forward);

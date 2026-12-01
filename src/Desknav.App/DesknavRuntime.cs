@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
+using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 using Desknav.UI;
 using Desknav.UI.Wpf;
@@ -36,6 +37,7 @@ internal static class DesknavRuntime
                     if (useSharpHook)
                     {
                         services.AddSingleton<KeyboardDesktop>();
+                        services.AddSingleton<TeamsCallSurface>();
                         services.AddSingleton<KeyboardHintPublication>();
                         services.AddSingleton<SharpHookKeyboardService>();
                     }
