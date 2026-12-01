@@ -255,6 +255,24 @@ public sealed class KeyboardInputTests
         Assert.False(Tap(keyboard, KeyboardKey.X, app).Swallow);
     }
 
+    [Fact]
+    public void LeaveCallRequiresTeamsAtEntryAndFinishesTheOneShot()
+    {
+        var keyboard = new KeyboardInput();
+        var teams = new ForegroundWindow(1, DesktopApp.Teams);
+        var other = new ForegroundWindow(2, DesktopApp.Other);
+        Assert.False(Tap(keyboard, KeyboardKey.X, teams).Swallow);
+
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, other).Swallow);
+        Assert.Null(Tap(keyboard, KeyboardKey.X, teams).Command);
+        Assert.True(Tap(keyboard, KeyboardKey.Escape).Swallow);
+
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, teams).Swallow);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.LeaveTeamsCall()),
+            Tap(keyboard, KeyboardKey.X, other));
+        Assert.False(Tap(keyboard, KeyboardKey.X, other).Swallow);
+    }
+
     private static KeyboardDecision Tap(
         KeyboardInput keyboard,
         KeyboardKey key,

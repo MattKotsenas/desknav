@@ -1,22 +1,25 @@
 namespace Desknav.ControlPlane;
 
-internal static class AppShortcuts
+internal static class AppKeyboardBindings
 {
     private const ShortcutModifiers Control = ShortcutModifiers.Control;
     private const ShortcutModifiers Alt = ShortcutModifiers.Alt;
     private const ShortcutModifiers ControlShift = ShortcutModifiers.Control | ShortcutModifiers.Shift;
     private const ShortcutModifiers AltShift = ShortcutModifiers.Alt | ShortcutModifiers.Shift;
 
-    internal static KeyboardCommand.AppShortcut? Find(ForegroundWindow window, KeyboardKey key)
+    internal static KeyboardCommand? Find(ForegroundWindow window, KeyboardKey key)
     {
         if (window.Handle == 0)
             return null;
 
+        if (window.App == DesktopApp.Teams && key == KeyboardKey.X)
+            return new KeyboardCommand.LeaveTeamsCall();
+
         var handle = window.Handle;
         if (window.App == DesktopApp.Terminal && IsTerminalPrefixKey(key))
-            return new(handle, new(KeyboardKey.B, Control), new ShortcutChord(key));
+            return new KeyboardCommand.AppShortcut(handle, new(KeyboardKey.B, Control), new ShortcutChord(key));
         if (window.App == DesktopApp.CodeFlow && key == KeyboardKey.R)
-            return new(handle, new(KeyboardKey.T, AltShift), new ShortcutChord(KeyboardKey.Space), new ShortcutChord(KeyboardKey.D, AltShift));
+            return new KeyboardCommand.AppShortcut(handle, new(KeyboardKey.T, AltShift), new ShortcutChord(KeyboardKey.Space), new ShortcutChord(KeyboardKey.D, AltShift));
 
         ShortcutChord? chord = (window.App, key) switch
         {
@@ -46,7 +49,7 @@ internal static class AppShortcuts
             _ => null,
         };
 
-        return chord is { } single ? new(handle, single) : null;
+        return chord is { } single ? new KeyboardCommand.AppShortcut(handle, single) : null;
     }
 
     private static bool IsTerminalPrefixKey(KeyboardKey key) => key is

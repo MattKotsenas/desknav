@@ -48,8 +48,11 @@ window mode. The focus, move, stack, resize, and workspace bindings use the
 existing keys. Desknav can send the existing key sequences for Windows
 Terminal (psmux), Edge, Teams, and CodeFlow if the original window is still
 foreground. It won't send a sequence that requires its own modifiers while
-you're holding a modifier. Actions handled by the old bridge, such as Teams
-hang-up and window reacquisition, are not yet available.
+you're holding a modifier. In Teams, `Caps → x` can invoke the hang-up button
+in a background call window. Desknav leaves the controls alone if it finds
+hang-up buttons under different window titles. It treats matching titles as
+one call, as the old bridge did. Teams meeting join and window reacquisition
+are not yet available.
 
 `Caps → Space` enters pointer mode. Hold `h`, `j`, `k`, or `l` to move; hold
 `d` or `s` to slow down. Use comma and `m` to scroll up and down, and `u`

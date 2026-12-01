@@ -66,6 +66,7 @@ internal abstract record KeyboardCommand
 {
     internal sealed record Scroll(PointerControl Direction) : KeyboardCommand;
     internal sealed record Click(bool Right) : KeyboardCommand;
+    internal sealed record LeaveTeamsCall : KeyboardCommand;
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
     internal sealed record AppShortcut(nint Window, ShortcutChord First, params ImmutableArray<ShortcutChord> Remaining) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
@@ -191,8 +192,8 @@ internal sealed class KeyboardInput
         if (KomorebiBinding(key) is { } command)
             return CompleteWindowCommand(command);
 
-        if (_mode == Mode.Window && AppShortcuts.Find(_entryWindow, key) is { } shortcut)
-            return CompleteWindowCommand(shortcut);
+        if (_mode == Mode.Window && AppKeyboardBindings.Find(_entryWindow, key) is { } binding)
+            return CompleteWindowCommand(binding);
 
         return new KeyboardDecision(true);
     }
