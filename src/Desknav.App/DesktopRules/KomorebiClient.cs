@@ -8,8 +8,6 @@ internal class KomorebiClient
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
-        deadline.Token.ThrowIfCancellationRequested();
-
         var start = new ProcessStartInfo("komorebic.exe")
         {
             UseShellExecute = false,
@@ -20,6 +18,7 @@ internal class KomorebiClient
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
 
+        deadline.Token.ThrowIfCancellationRequested();
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException("Could not start komorebic.");
         var output = process.StandardOutput.ReadToEndAsync(deadline.Token);

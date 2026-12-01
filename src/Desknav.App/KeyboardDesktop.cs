@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -53,36 +52,6 @@ internal class KeyboardDesktop
     internal void RequestForeground(nint window) => _ = SetForegroundWindow(window);
 
     internal virtual nint ForegroundHandle() => GetForegroundWindow();
-
-    internal virtual async Task RunKomorebi(KeyboardCommand.Komorebi command)
-    {
-        var start = new ProcessStartInfo("komorebic.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            ArgumentList = { command.Verb },
-        };
-        if (command.Argument is { } argument)
-            start.ArgumentList.Add(argument);
-        if (command.Option is { } option)
-            start.ArgumentList.Add(option);
-
-        using var process = Process.Start(start)
-            ?? throw new InvalidOperationException("Could not start komorebic.");
-        try
-        {
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            if (!process.HasExited)
-                process.Kill();
-            throw;
-        }
-
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"komorebic {command.Verb} exited with code {process.ExitCode}.");
-    }
 
     internal bool SendShortcut(
         KeyboardCommand.AppShortcut shortcut, CancellationToken cancellationToken = default,

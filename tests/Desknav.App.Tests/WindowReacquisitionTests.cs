@@ -89,6 +89,66 @@ public sealed class WindowReacquisitionTests
     }
 
     [Fact]
+    public async Task KeyboardEffectsCanDispatchDuringStateReadAndRetileButNotWhileTheSweepOwnsFocus()
+    {
+        var keyboardEffects = new List<string>();
+        var settleTargets = new List<nint>();
+        var sweep = new Scenario(Window(20));
+        sweep.AllowFocus = handle =>
+        {
+            if (handle == 10)
+                TryDispatchKeyboardEffect("restore");
+            return true;
+        };
+        sweep.OnCommand = TryDispatchKeyboardEffect;
+        sweep.OnSettle = () =>
+        {
+            settleTargets.Add(sweep.Foreground);
+            TryDispatchKeyboardEffect("settle");
+        };
+
+        await sweep.RunAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains(20, settleTargets);
+        Assert.Equal(["state", "focus:20", "manage:20", "focus:10", "retile"], sweep.Effects);
+        Assert.Equal(["state:10", "retile:10"], keyboardEffects);
+
+        void TryDispatchKeyboardEffect(string stage)
+        {
+            if (!sweep.FocusGate.TryEnter())
+                return;
+
+            try
+            {
+                keyboardEffects.Add($"{stage}:{sweep.Foreground}");
+            }
+            finally
+            {
+                sweep.FocusGate.Exit();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AnAlreadyAdmittedKeyboardEffectPreventsSweepFocusChanges()
+    {
+        var sweep = new Scenario(Window(20));
+        Assert.True(sweep.FocusGate.TryEnter());
+        try
+        {
+            await sweep.RunAsync(TestContext.Current.CancellationToken);
+            Assert.False(sweep.FocusGate.TryEnter());
+        }
+        finally
+        {
+            sweep.FocusGate.Exit();
+        }
+
+        Assert.Equal(["state", "retile"], sweep.Effects);
+        Assert.Equal(10, sweep.Foreground);
+    }
+
+    [Fact]
     public async Task FocusChangeWhileReadingStatePreventsTheFirstFocusRequest()
     {
         var sweep = new Scenario(Window(20));
@@ -200,6 +260,8 @@ public sealed class WindowReacquisitionTests
 
         Assert.Equal(["state", "focus:20", "focus:10"], sweep.Effects);
         Assert.Equal(10, sweep.Foreground);
+        Assert.True(sweep.FocusGate.TryEnter());
+        sweep.FocusGate.Exit();
     }
 
     private static SweepWindow Window(nint handle) =>
@@ -217,13 +279,14 @@ public sealed class WindowReacquisitionTests
                 Windows[window.Identity.Handle] = window.Identity;
         }
 
+        internal SweepFocusGate FocusGate { get; } = new();
         internal List<string> Effects { get; } = [];
         internal Dictionary<nint, SweepWindowIdentity> Windows { get; } =
             new() { [10] = new(10, 1, 1), [99] = new(99, 2, 2) };
         internal nint Foreground { get; set; } = 10;
         internal string State { get; init; } = CompleteState;
         internal string? FailCommand { get; init; }
-        internal Func<nint, bool> AllowFocus { get; init; } = _ => true;
+        internal Func<nint, bool> AllowFocus { get; set; } = _ => true;
         internal bool DeferFocus { get; init; }
         internal Action? OnSettle { get; set; }
         internal Action<string>? OnCommand { get; set; }
@@ -243,7 +306,7 @@ public sealed class WindowReacquisitionTests
         }
 
         internal Task RunAsync(CancellationToken token) =>
-            new WindowReacquisition(RunCommandAsync, NullLogger<WindowReacquisition>.Instance, this, SettleAsync)
+            new WindowReacquisition(RunCommandAsync, NullLogger<WindowReacquisition>.Instance, this, SettleAsync, FocusGate)
                 .RunAsync(token);
 
         private Task<string> RunCommandAsync(CancellationToken token, string[] arguments)

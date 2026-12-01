@@ -61,7 +61,8 @@ foreground. An incomplete scan or an ambiguous meeting or role can make
 Desknav take no action. It does not send the old toast shortcut when no
 meeting is identified. `Caps → a → r` sweeps for untracked app windows and
 asks Komorebi to manage them, then retiles. As in EventListeners, the sweep
-temporarily changes focus. It stops if it notices focus move elsewhere.
+temporarily changes focus. It stops if it notices focus move elsewhere, and
+declines new Komorebi shortcuts while it holds temporary focus.
 
 `Caps → Space` enters pointer mode. Hold `h`, `j`, `k`, or `l` to move; hold
 `d` or `s` to slow down. Use comma and `m` to scroll up and down, and `u`

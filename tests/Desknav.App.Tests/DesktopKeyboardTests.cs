@@ -52,13 +52,13 @@ public sealed partial class DesktopOverlayTests
 
                 await Focus(terminalWindow);
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
-                Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal("focus-left", await komorebi.Effects.Reader.ReadAsync(token));
                 Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token));
 
                 Tap(terminalWindow, KeyCode.VcX);
                 await ReadTyping(terminal);
                 await CheckPointer(terminalWindow);
-                desktop.FinishFocus.SetResult();
+                komorebi.FinishFocus.SetResult();
 
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcA, KeyCode.VcR);
                 await komorebi.ReadingState.Task.WaitAsync(token);
@@ -66,7 +66,7 @@ public sealed partial class DesktopOverlayTests
                 Tap(terminalWindow, KeyCode.VcX);
                 await ReadTyping(terminal);
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
-                Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal("focus-left", await komorebi.Effects.Reader.ReadAsync(token));
                 Assert.Equal(terminalWindow, await desktop.EntryWindows.Reader.ReadAsync(token));
                 Assert.False(komorebi.Retiled.Task.IsCompleted);
                 komorebi.FinishState.SetResult();
@@ -79,21 +79,21 @@ public sealed partial class DesktopOverlayTests
                 Tap(otherWindow, KeyCode.VcL, KeyCode.VcX);
                 await ReadTyping(other);
                 Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
-                Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal("focus-left", await komorebi.Effects.Reader.ReadAsync(token));
                 Tap(otherWindow, KeyCode.VcX);
                 await ReadTyping(other);
 
                 await Focus(terminalWindow);
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcEscape, KeyCode.VcX);
                 await ReadTyping(terminal);
-                Assert.False(desktop.Effects.Reader.TryRead(out _));
+                Assert.False(komorebi.Effects.Reader.TryRead(out _));
 
                 Tap(terminalWindow, KeyCode.VcCapsLock, KeyCode.VcCapsLock, KeyCode.VcF, KeyCode.VcH);
-                Assert.Equal("focus-left", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal("focus-left", await komorebi.Effects.Reader.ReadAsync(token));
                 await Focus(otherWindow);
                 Tap(otherWindow, KeyCode.VcJ, KeyCode.VcD, KeyCode.VcK, KeyCode.VcCapsLock, KeyCode.VcX);
-                Assert.Equal("focus-down", await desktop.Effects.Reader.ReadAsync(token));
-                Assert.Equal("move-up", await desktop.Effects.Reader.ReadAsync(token));
+                Assert.Equal("focus-down", await komorebi.Effects.Reader.ReadAsync(token));
+                Assert.Equal("move-up", await komorebi.Effects.Reader.ReadAsync(token));
                 await ReadTyping(other);
 
                 Tap(otherWindow, KeyCode.VcCapsLock, KeyCode.VcC);
@@ -102,7 +102,7 @@ public sealed partial class DesktopOverlayTests
             }
             finally
             {
-                desktop.FinishFocus.TrySetResult();
+                komorebi.FinishFocus.TrySetResult();
                 await host.StopAsync();
             }
 
@@ -254,7 +254,16 @@ public sealed partial class DesktopOverlayTests
         timeout.CancelAfter(TimeSpan.FromSeconds(40));
         var token = timeout.Token;
         using var fixture = Start("Desknav.UIAutomation.Fixture", reportKeys: true);
-        var desktop = new RecordingKeyboardDesktop();
+        var pointStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePoint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktop = new RecordingKeyboardDesktop
+        {
+            BeforeHintPoint = () =>
+            {
+                pointStarted.SetResult();
+                releasePoint.Task.WaitAsync(token).GetAwaiter().GetResult();
+            },
+        };
         var dispatcherReady = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
@@ -313,6 +322,12 @@ public sealed partial class DesktopOverlayTests
                 Assert.Equal(start, System.Windows.Forms.Cursor.Position);
 
                 Tap(window, label.Label.Value.Select(c => Enum.Parse<KeyCode>($"Vc{char.ToUpperInvariant(c)}")).ToArray());
+                await pointStarted.Task.WaitAsync(token);
+                Assert.Equal(start, System.Windows.Forms.Cursor.Position);
+                Assert.Contains(label.Label.Value,
+                    await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token));
+                releasePoint.SetResult();
+
                 await ObserveAsync(
                     () => System.Windows.Forms.Cursor.Position == destination
                         && VisibleText(Environment.ProcessId, fixtureBounds).Count == 0,
@@ -327,6 +342,7 @@ public sealed partial class DesktopOverlayTests
             }
             finally
             {
+                releasePoint.TrySetResult();
                 await host.StopAsync();
             }
         }
@@ -352,6 +368,8 @@ public sealed partial class DesktopOverlayTests
 
     private sealed class PausedSweepClient : KomorebiClient
     {
+        internal Channel<string> Effects { get; } = Channel.CreateUnbounded<string>();
+        internal TaskCompletionSource FinishFocus { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource ReadingState { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource FinishState { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Retiled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -370,8 +388,13 @@ public sealed partial class DesktopOverlayTests
                 case "retile":
                     Retiled.TrySetResult();
                     return "";
+                case "focus":
+                case "move":
+                    Effects.Writer.TryWrite(string.Join('-', arguments));
+                    await FinishFocus.Task.WaitAsync(cancellationToken);
+                    return "";
                 default:
-                    throw new InvalidOperationException("Unexpected sweep command.");
+                    throw new InvalidOperationException("Unexpected Komorebi command.");
             }
         }
     }
@@ -380,12 +403,16 @@ public sealed partial class DesktopOverlayTests
     {
         internal nint TerminalWindow { get; set; }
         internal nint TeamsWindow { get; set; }
-        internal Channel<string> Effects { get; } = Channel.CreateUnbounded<string>();
+        internal Action? BeforeHintPoint { get; init; }
         internal Channel<nint> EntryWindows { get; } = Channel.CreateUnbounded<nint>();
-        internal TaskCompletionSource FinishFocus { get; } =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal override bool AcceptSimulatedInput => true;
+
+        internal override void PointAt(PhysicalPoint point)
+        {
+            BeforeHintPoint?.Invoke();
+            base.PointAt(point);
+        }
 
         internal override DesktopApp ClassifyWindow(nint window)
         {
@@ -394,12 +421,5 @@ public sealed partial class DesktopOverlayTests
                 : window == TeamsWindow ? DesktopApp.Teams
                 : DesktopApp.Other;
         }
-
-        internal override Task RunKomorebi(KeyboardCommand.Komorebi command)
-        {
-            Effects.Writer.TryWrite($"{command.Verb}-{command.Argument}");
-            return FinishFocus.Task;
-        }
-
     }
 }

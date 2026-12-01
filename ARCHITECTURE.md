@@ -21,17 +21,21 @@ The keyboard machine classifies the foreground app at command entry. The
 output boundary checks the captured window again before emitting keys. This check
 rejects known focus changes; it is not atomic with Windows input injection.
 
-Window reacquisition runs one sweep at a time, separate from other keyboard
-effects. It uses the legacy focus workaround, then checks focus before each
-`manage` request. Komorebi resolves the foreground window when it handles the
-request, so a focus change in between can still redirect it. Without a usable
-state snapshot, Desknav retiles but does not attempt to manage windows.
+Window reacquisition runs one sweep at a time. While the sweep reads state,
+ordinary Komorebi shortcuts can still run. During temporary sweep focus, Desknav
+declines those shortcuts rather than dispatching them against the sweep's
+foreground window. The sweep checks focus before each `manage` request, but
+Komorebi resolves the foreground when it handles the request. Without a
+usable state snapshot, Desknav retiles without trying to manage windows.
+Keyboard shortcuts and desktop rules use the same cancellable Komorebi CLI
+client; an effect already delivered to Komorebi cannot be recalled.
 
 The Windows hook publishes only changes in window-mode activity to a border
 worker. It coalesces changes, checks the reported colours, and reapplies them
 after Komorebi resumes. It attempts to restore the legacy colours on orderly
-shutdown; Komorebi ignores colour changes while paused. A separate hosted service reads Komorebi's named-pipe
-notifications for Teams placement and Serena dismissal. Neither worker owns
+shutdown; Komorebi ignores colour changes while paused. `KomorebiWindowRules`
+routes named-pipe notifications to the Teams placement and Serena dismissal
+rules, and refreshes the border when Komorebi resumes. Neither worker owns
 keyboard state, and neither runs on the default Kanata path.
 
 In pointer mode, the hook publishes the latest held controls to a pointer
@@ -44,9 +48,10 @@ order on the same worker.
 For hints, the hook starts a round with a request ID. The navigation
 coordinator publishes an immutable map only after the overlay acknowledges it.
 The hook accepts labels only against a map with the active request ID, and
-returns to typing when it accepts a point command. The runtime then moves
-the pointer and dismisses the overlay. Escape returns to typing immediately
-and requests cancellation separately. Neither path clicks.
+returns to typing when it accepts a point command. The pointer worker
+requests dismissal of that round after the move attempt. Escape dismisses
+the overlay independently; it does not undo a move already in progress.
+Neither path clicks.
 
 ## Values
 

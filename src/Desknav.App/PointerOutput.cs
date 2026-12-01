@@ -11,7 +11,8 @@ namespace Desknav.App;
 /// Executes pointer gestures in order and samples only the latest held intent.
 /// Discrete gestures cannot coalesce; stopped movement must not be replayed.
 /// </summary>
-internal sealed class PointerOutput(KeyboardDesktop desktop, ILogger log, TimeProvider clock)
+internal sealed class PointerOutput(
+    KeyboardDesktop desktop, ILogger log, TimeProvider clock, Action<TargetDiscoveryRequestId> dismissHint)
 {
     private const PointerControl Continuous = PointerControl.Movement | PointerControl.Wheel;
     private static readonly PointerControl[] WheelDirections =
@@ -57,6 +58,7 @@ internal sealed class PointerOutput(KeyboardDesktop desktop, ILogger log, TimePr
                 {
                     case KeyboardCommand.PointAtHint point:
                         TrySend(() => desktop.PointAt(point.Point));
+                        dismissHint(point.RequestId);
                         break;
                     case KeyboardCommand.Click click:
                         TrySend(() => desktop.ClickPointer(click.Right));

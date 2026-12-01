@@ -30,8 +30,9 @@ internal sealed class SharpHookKeyboardService(
     {
         var recipient = runtime.ActorRef;
         var input = new KeyboardInput();
+        TargetDiscoveryRequestId? selectedHint = null;
         var readForeground = desktop.ReadForeground;
-        var pointer = new PointerOutput(desktop, log, TimeProvider.System);
+        var pointer = new PointerOutput(desktop, log, TimeProvider.System, DismissHint);
         using var pointerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var pointerRun = pointer.RunAsync(pointerStop.Token);
         using var hook = new SimpleGlobalHook();
@@ -77,6 +78,9 @@ internal sealed class SharpHookKeyboardService(
             }
         }
 
+        void DismissHint(TargetDiscoveryRequestId requestId) =>
+            recipient.Tell(new KeyboardCommand.CloseHints(requestId), ActorRefs.NoSender);
+
         void Handle(KeyboardHookEventArgs args, bool down)
         {
             if (stoppingToken.IsCancellationRequested
@@ -94,23 +98,36 @@ internal sealed class SharpHookKeyboardService(
                 ? (char)(args.Data.RawCode + ('a' - 'A'))
                 : default;
             var wasWindowMode = input.InWindowMode;
-            var decision = input.Handle(key, down, readForeground, identity, label, hints.Read());
+            var confirmedHints = hints.Read();
+            var decision = input.Handle(key, down, readForeground, identity, label, confirmedHints);
             args.SuppressEvent = decision.Swallow;
             if (wasWindowMode != input.InWindowMode)
                 border.Publish(input.InWindowMode);
+            if (decision.Command is KeyboardCommand.PointAtHint point)
+                selectedHint = point.RequestId;
+            else if (decision.Command is KeyboardCommand.OpenHints)
+                selectedHint = null;
+
             var gesture = decision.Command is KeyboardCommand.Click or KeyboardCommand.Scroll or KeyboardCommand.PointAtHint
                 ? decision.Command
                 : null;
             pointer.Publish(input.PointerHeld, gesture);
 
-            var command = decision.Command switch
+            if (gesture is not null)
+                return;
+
+            if (decision.Command is { } command)
             {
-                KeyboardCommand.Click or KeyboardCommand.Scroll => null,
-                KeyboardCommand.PointAtHint point => new KeyboardCommand.CloseHints(point.RequestId),
-                _ => decision.Command,
-            };
-            if (command is not null)
                 recipient.Tell(command, ActorRefs.NoSender);
+            }
+            // Selection returns to typing before the point completes. Escape can
+            // still dismiss that visual without changing how the key is handled.
+            else if (down && key == KeyboardKey.Escape
+                && selectedHint is { } requestId && confirmedHints?.RequestId == requestId)
+            {
+                selectedHint = null;
+                DismissHint(requestId);
+            }
         }
     }
 }

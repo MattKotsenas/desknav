@@ -31,7 +31,9 @@ internal sealed class RuntimeGuardian : ReceiveActor
         KeyboardHintPublication? keyboardHints = null,
         TeamsCallSurface? teamsSurface = null,
         WindowReacquisition? reacquisition = null,
-        LocalDesktopActions? localActions = null)
+        LocalDesktopActions? localActions = null,
+        KomorebiClient? komorebiClient = null,
+        SweepFocusGate? sweepFocusGate = null)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -61,9 +63,12 @@ internal sealed class RuntimeGuardian : ReceiveActor
         {
             ArgumentNullException.ThrowIfNull(reacquisition);
             ArgumentNullException.ThrowIfNull(localActions);
+            ArgumentNullException.ThrowIfNull(komorebiClient);
+            ArgumentNullException.ThrowIfNull(sweepFocusGate);
             var stopping = applicationLifetime.ApplicationStopping;
             var commands = Context.ActorOf(
-                Props.Create(() => new KeyboardCommandActor(keyboardDesktop, localActions)),
+                Props.Create(() => new KeyboardCommandActor(
+                    keyboardDesktop, localActions, komorebiClient, sweepFocusGate, stopping)),
                 "keyboard-commands");
             Context.Watch(commands);
             var sweep = Context.ActorOf(
@@ -73,7 +78,7 @@ internal sealed class RuntimeGuardian : ReceiveActor
             Receive<KeyboardCommand.ReacquireWindows>(sweep.Forward);
             ArgumentNullException.ThrowIfNull(teamsSurface);
             var teams = Context.ActorOf(
-                Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop)),
+                Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop, stopping)),
                 "teams-call");
             Context.Watch(teams);
             Receive<KeyboardCommand.LeaveTeamsCall>(teams.Forward);
