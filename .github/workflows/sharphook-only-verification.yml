@@ -1,0 +1,29 @@
+name: Verify the default keyboard hook
+on:
+  push:
+    branches: [feature/sharphook-only-verification]
+permissions:
+  contents: read
+jobs:
+  default-hook:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Verify default hook
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD 'artifacts/default-hook.xml'
+          dotnet test --project tests/Desknav.App.Tests --configuration Release --explicit only --filter-method '*RealHookSwallowsShortcutsWithoutWaitingForTheirEffects' --minimum-expected-tests 1 --results-directory (Split-Path $report) --report-xunit --report-xunit-filename (Split-Path $report -Leaf)
+          $result = $LASTEXITCODE
+          if ($result -ne 0 -and (Test-Path $report)) {
+            $tests = [xml](Get-Content $report -Raw)
+            foreach ($message in $tests.SelectNodes('//test/failure/message')) {
+              $escaped = $message.InnerText.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Output "::error::$escaped"
+            }
+          }
+          exit $result

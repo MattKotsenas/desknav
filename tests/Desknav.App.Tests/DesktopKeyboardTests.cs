@@ -37,7 +37,7 @@ public sealed partial class DesktopOverlayTests
             desktop.TeamsWindow = otherWindow;
 
             using var host = DesknavRuntime
-                .CreateHostBuilder(["Keyboard:UseSharpHook=true"], Dispatcher.CurrentDispatcher)
+                .CreateHostBuilder([], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
                 {
                     services.AddSingleton<KeyboardDesktop>(desktop);
