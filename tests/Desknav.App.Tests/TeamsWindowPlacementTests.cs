@@ -63,6 +63,7 @@ public sealed class TeamsWindowPlacementTests
     [InlineData("missing-state")]
     [InlineData("unfocused-in-state")]
     [InlineData("unfocused-in-windows")]
+    [InlineData("floating-team")]
     public async Task UnsafeFirstFocusConsumesTheAttempt(string refusal)
     {
         var client = new RecordingClient();
@@ -75,6 +76,7 @@ public sealed class TeamsWindowPlacementTests
         {
             "missing-state" => Focus() with { State = null },
             "unfocused-in-state" => Focus() with { State = Snapshot(OtherTeams.Handle) },
+            "floating-team" => Focus() with { State = KomorebiState.Parse(SnapshotJson(Teams.Handle, floating: true)) },
             _ => Focus(docked: true),
         };
         var refused = Observe(rule, observed);
@@ -153,17 +155,17 @@ public sealed class TeamsWindowPlacementTests
         if (outcome == "disconnect")
         {
             desktop.Foreground = Teams.Handle;
-            Assert.Null(Observe(rule, Focus()));
+            desktop.LiveWindows.Add(Teams.Handle, Teams);
             SeedAndShow(rule);
-            await Complete(Observe(rule, Focus()));
-            Assert.Equal(["move-to-monitor 1", "promote"], client.Commands);
+            Assert.Null(Observe(rule, Focus()));
+            Assert.Equal(["move-to-monitor 1"], client.Commands);
         }
     }
 
     internal static KomorebiState Snapshot(nint handle = default, bool docked = false, bool duplicate = false) =>
         KomorebiState.Parse(SnapshotJson(handle, docked, duplicate));
 
-    internal static string SnapshotJson(nint handle = default, bool docked = false, bool duplicate = false)
+    internal static string SnapshotJson(nint handle = default, bool docked = false, bool duplicate = false, bool floating = false)
     {
         const string external = """{"left":-1920,"top":0,"right":1920,"bottom":1080}""";
         const string primary = """{"left":0,"top":0,"right":1920,"bottom":1080}""";
@@ -174,8 +176,12 @@ public sealed class TeamsWindowPlacementTests
         var monitors = docked ? first + "," + Monitor(external, focusedWindows) : first;
         return $$"""{"monitors":{"focused":{{(docked ? 1 : 0)}},"elements":[{{monitors}}] } }""";
 
-        static string Monitor(string bounds, string windows) =>
-            $$"""{"size":{{bounds}},"workspaces":{"focused":0,"elements":[{"layer":"Floating","containers":{{empty}},"floating_windows":{{windows}}}] } }""";
+        string Monitor(string bounds, string windows)
+        {
+            var containers = floating ? """{"focused":0,"elements":[{"windows":{"focused":0,"elements":[{"hwnd":97}]}}]}""" :
+                $$"""{"focused":0,"elements":[{"windows":{{windows}}}]}""";
+            return $$"""{"size":{{bounds}},"workspaces":{"focused":0,"elements":[{"layer":"{{(floating ? "Floating" : "Tiling")}}","containers":{{containers}},"floating_windows":{{(floating ? windows : empty)}}}] } }""";
+        }
     }
 
     internal static CancellationTokenSource TestDeadline()

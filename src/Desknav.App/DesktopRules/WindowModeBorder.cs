@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,13 +28,26 @@ internal sealed class WindowModeBorder : BackgroundService
         AllowSynchronousContinuations = false,
     });
 
+    private bool _active;
+    private int _refresh;
+
     public WindowModeBorder(KomorebiClient client, ILogger<WindowModeBorder> logger)
     {
         _client = client;
         _logger = logger;
     }
 
-    internal void Publish(bool active) => _intent.Writer.TryWrite(active);
+    internal void Publish(bool active)
+    {
+        Volatile.Write(ref _active, active);
+        _intent.Writer.TryWrite(true);
+    }
+
+    internal void Refresh()
+    {
+        Interlocked.Exchange(ref _refresh, 1);
+        _intent.Writer.TryWrite(true);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -44,11 +58,13 @@ internal sealed class WindowModeBorder : BackgroundService
             painted = await TryPaintAsync(active: false);
             while (await _intent.Reader.WaitToReadAsync(stoppingToken) && !stoppingToken.IsCancellationRequested)
             {
-                if (_intent.Reader.TryRead(out var active) && active != painted)
-                {
-                    painted = null;
+                if (!_intent.Reader.TryRead(out _))
+                    continue;
+
+                var refresh = Interlocked.Exchange(ref _refresh, 0) != 0;
+                var active = Volatile.Read(ref _active);
+                if (refresh || active != painted)
                     painted = await TryPaintAsync(active);
-                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -57,8 +73,8 @@ internal sealed class WindowModeBorder : BackgroundService
         finally
         {
             // Let the bounded in-flight paint settle before restoring with a fresh budget.
-            if (painted != false)
-                await TryPaintAsync(active: false);
+            if (painted != false && await TryPaintAsync(active: false) is null)
+                _logger.LogWarning("Komorebi did not confirm the resting border colours. See the rollback instructions in the Desknav README.");
         }
     }
 
@@ -70,9 +86,20 @@ internal sealed class WindowModeBorder : BackgroundService
             await Task.WhenAll(RestingColours.Select(async colour => await _client.RunAsync(deadline.Token, "border-colour",
                 active ? "166" : colour.Red, active ? "227" : colour.Green, active ? "161" : colour.Blue,
                 "--window-kind", colour.Kind)));
-            return active;
+            while (true)
+            {
+                using var global = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "global-state"));
+                if (HasColours(global.RootElement.GetProperty("border_colours"), active))
+                    return active;
+
+                using var state = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "state"));
+                if (state.RootElement.TryGetProperty("is_paused", out var paused) && paused.ValueKind == JsonValueKind.True)
+                    return null;
+
+                await Task.Delay(TimeSpan.FromMilliseconds(40), deadline.Token);
+            }
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or TimeoutException ||
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or TimeoutException or JsonException or KeyNotFoundException ||
                                   ex is OperationCanceledException && deadline.IsCancellationRequested)
         {
             // A failed batch may have changed some colours. Retry on the next intent or at shutdown.
@@ -80,4 +107,15 @@ internal sealed class WindowModeBorder : BackgroundService
             return null;
         }
     }
+
+    private static bool HasColours(JsonElement colours, bool active) =>
+        RestingColours.All(colour =>
+            colours.TryGetProperty(colour.Kind, out var rgb) && rgb.ValueKind == JsonValueKind.Object &&
+            Component(rgb, "r", active ? "166" : colour.Red) &&
+            Component(rgb, "g", active ? "227" : colour.Green) &&
+            Component(rgb, "b", active ? "161" : colour.Blue));
+
+    private static bool Component(JsonElement rgb, string name, string expected) =>
+        rgb.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.GetRawText() == expected;
 }

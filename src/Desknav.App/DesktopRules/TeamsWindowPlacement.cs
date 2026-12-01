@@ -27,12 +27,15 @@ internal sealed class TeamsWindowPlacement(
         var state = notification.State;
         if (!_seeded && state is not null)
         {
+            // A minimized Teams window may be absent from the snapshot but still alive.
+            _known.RemoveWhere(handle => !state.TrackedHandles.Contains(handle) &&
+                (desktop.ReadWindow(handle) is not { } live || !IsTeams(live)));
             _known.UnionWith(state.Windows.Where(IsTeams).Select(window => window.Handle));
             _seeded = true;
         }
 
         if (notification.MoveMonitorIndex == ExternalMonitorIndex && state is not null &&
-            _active is { } moving && state.FocusedHandle == moving.Handle)
+            _active is { } moving && state.FocusedTile == moving.Handle)
         {
             moving.MoveConfirmed.TrySetResult(state);
         }
@@ -53,7 +56,7 @@ internal sealed class TeamsWindowPlacement(
                 break;
             case "FocusChange" when _shownAt.Remove(window.Handle, out var shownAt):
                 if (_active is null && time.GetElapsedTime(shownAt) <= PlacementWindow &&
-                    state?.FocusedHandle == window.Handle)
+                    state?.FocusedTile == window.Handle)
                 {
                     return StartPlacement(window.Handle, state, stoppingToken);
                 }
@@ -66,7 +69,6 @@ internal sealed class TeamsWindowPlacement(
     internal void Reset()
     {
         _active?.Cancel.Cancel();
-        _known.Clear();
         _shownAt.Clear();
         _seeded = false;
     }
@@ -105,8 +107,11 @@ internal sealed class TeamsWindowPlacement(
                 await client.RunAsync(token, "move-to-monitor", "1");
 
                 // The CLI confirms delivery to the socket, not execution by the window manager.
-                var moved = await moveConfirmed.WaitAsync(MoveConfirmationTimeout, token);
-                if (UniqueExternalBounds(moved) != target || desktop.WindowMonitorBounds(handle) != target)
+                using var confirmation = CancellationTokenSource.CreateLinkedTokenSource(token);
+                confirmation.CancelAfter(MoveConfirmationTimeout);
+                var moved = await moveConfirmed.WaitAsync(confirmation.Token);
+                if (UniqueExternalBounds(moved) != target ||
+                    !await WaitForPhysicalMove(handle, target, confirmation.Token))
                 {
                     logger.LogDebug("Teams window {Window} was not confirmed on its target monitor", handle);
                     return;
@@ -124,6 +129,21 @@ internal sealed class TeamsWindowPlacement(
         {
             logger.LogWarning(ex, "Failed to place Teams window {Window}", handle);
         }
+    }
+
+    private async Task<bool> WaitForPhysicalMove(nint handle, PhysicalRect target, CancellationToken token)
+    {
+        // A Komorebi move notification can arrive before Windows applies its async positioning.
+        while (HoldsForeground(handle, "confirm move"))
+        {
+            token.ThrowIfCancellationRequested();
+            if (desktop.WindowMonitorBounds(handle) == target)
+                return true;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(25), token);
+        }
+
+        return false;
     }
 
     private bool HoldsForeground(nint handle, string command)

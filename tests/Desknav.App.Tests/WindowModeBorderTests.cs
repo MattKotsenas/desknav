@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Threading.Channels;
 using Desknav.App.DesktopRules;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -123,6 +125,38 @@ public sealed class WindowModeBorderTests
         }
     }
 
+    [Fact]
+    public async Task AResumeRetriesTheLatestModeWhenKomorebiIgnoredItsColours()
+    {
+        using var deadline = CreateDeadline();
+        var client = new RecordingClient();
+        using var border = CreateBorder(client);
+        await border.StartAsync(deadline.Token);
+        try
+        {
+            await AssertPaintAsync(client, Resting, deadline.Token);
+            border.Publish(true);
+            await AssertPaintAsync(client, Active, deadline.Token);
+
+            await client.WaitForColourAsync("single", "166", deadline.Token);
+            client.Paused = true;
+            border.Publish(false);
+            await AssertPaintAsync(client, Resting, deadline.Token);
+            await client.PauseObserved.Task.WaitAsync(deadline.Token);
+            Assert.Equal("166", client.RedFor("single"));
+
+            client.Paused = false;
+            border.Refresh();
+            await AssertPaintAsync(client, Resting, deadline.Token);
+            await client.WaitForColourAsync("single", "116", deadline.Token);
+        }
+        finally
+        {
+            client.Paused = false;
+            await border.StopAsync(deadline.Token);
+        }
+    }
+
     private static WindowModeBorder CreateBorder(RecordingClient client) =>
         new(client, NullLogger<WindowModeBorder>.Instance);
 
@@ -150,19 +184,61 @@ public sealed class WindowModeBorderTests
             Assert.Equal(arguments.Split(' '), command);
     }
 
-    private sealed class RecordingClient(
+    internal sealed class RecordingClient(
         Func<string, CancellationToken, Task>? onCommand = null,
         Func<bool>? precedingPaintFinished = null) : KomorebiClient
     {
         public Channel<(string[] Arguments, bool PrecedingPaintFinished)> Commands { get; } =
             Channel.CreateUnbounded<(string[], bool)>();
 
+        private readonly ConcurrentDictionary<string, string[]> _colours = new();
+        private readonly Channel<bool> _changes = Channel.CreateBounded<bool>(1);
+
+        internal volatile bool Paused;
+        internal TaskCompletionSource PauseObserved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal string? RedFor(string kind) => _colours.GetValueOrDefault(kind)?[0];
+
+        internal async Task WaitForColourAsync(string kind, string red, CancellationToken token)
+        {
+            while (RedFor(kind) != red)
+                await _changes.Reader.ReadAsync(token);
+        }
+
         internal override async Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (arguments[0] == "global-state")
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    border_colours = _colours.ToDictionary(kv => kv.Key, kv => new
+                    {
+                        r = int.Parse(kv.Value[0], System.Globalization.CultureInfo.InvariantCulture),
+                        g = int.Parse(kv.Value[1], System.Globalization.CultureInfo.InvariantCulture),
+                        b = int.Parse(kv.Value[2], System.Globalization.CultureInfo.InvariantCulture),
+                    }),
+                });
+            }
+
+            if (arguments[0] == "state")
+            {
+                var paused = Paused;
+                if (paused)
+                    PauseObserved.TrySetResult();
+                return paused ? """{"is_paused":true}""" : """{"is_paused":false}""";
+            }
+
+            Assert.Equal("border-colour", arguments[0]);
             Commands.Writer.TryWrite((arguments, precedingPaintFinished?.Invoke() ?? true));
             if (onCommand is not null)
                 await onCommand(string.Join(' ', arguments), cancellationToken);
+
+            if (!Paused)
+            {
+                _colours[arguments[5]] = arguments[1..4];
+                _changes.Writer.TryWrite(true);
+            }
 
             return string.Empty;
         }

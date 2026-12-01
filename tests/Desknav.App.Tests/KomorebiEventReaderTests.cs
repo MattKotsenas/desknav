@@ -189,19 +189,7 @@ public sealed class KomorebiEventReaderTests
         });
     }
 
-    private const string FocusedState = """
-        {
-          "monitors": { "focused": 0, "elements": [{
-            "workspaces": { "focused": 0, "elements": [{
-              "layer": "Floating",
-              "containers": { "focused": 0, "elements": [] },
-              "floating_windows": { "focused": 0, "elements": [
-                { "hwnd": 42, "exe": "ms-teams.exe", "title": "Meeting" }
-              ] }
-            }] }
-          }] }
-        }
-        """;
+    private const string FocusedState = """{"monitors":{"focused":0,"elements":[{"workspaces":{"focused":0,"elements":[{"layer":"Floating","containers":{"focused":0,"elements":[]},"floating_windows":{"focused":0,"elements":[{"hwnd":42,"exe":"ms-teams.exe","title":"Meeting"}]}}]}}]}}""";
 
     private sealed class PipeClient(bool failFirstSubscribe = false) : KomorebiClient
     {

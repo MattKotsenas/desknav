@@ -72,6 +72,8 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
                     }
                     finally
                     {
+                        // Close the reader first so a pending Komorebi write cannot hold up unsubscribe.
+                        await pipe.DisposeAsync();
                         // The subscribe command can fail after Komorebi has registered the pipe.
                         await UnsubscribeAsync(pipeName);
                     }
@@ -140,7 +142,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
             int? moveIndex = kind == KomorebiEvent.MoveToMonitor && evt.ValueKind == JsonValueKind.Object &&
                 evt.TryGetProperty("content", out var index) && index.ValueKind == JsonValueKind.Number &&
                 index.TryGetInt32(out var value) && value >= 0 ? value : null;
-            if (!includeSeed && !windowEvent && moveIndex is null)
+            if (!includeSeed && !windowEvent && moveIndex is null && kind is not ("TogglePause" or "AddSubscriberPipe"))
             {
                 return null;
             }

@@ -40,6 +40,9 @@ public sealed partial class DesktopOverlayTests
                 {
                     services.AddSingleton<KeyboardDesktop>(desktop);
                     services.AddSingleton<KomorebiClient>(komorebi);
+                    services.AddSingleton(provider => new WindowModeBorder(
+                        new WindowModeBorderTests.RecordingClient(),
+                        provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WindowModeBorder>>()));
                 })
                 .Build();
             await host.StartAsync(token);
@@ -357,7 +360,6 @@ public sealed partial class DesktopOverlayTests
         {
             switch (arguments[0])
             {
-                case "border-colour":
                 case "subscribe-pipe":
                 case "unsubscribe-pipe":
                     return "";

@@ -28,8 +28,9 @@ request, so a focus change in between can still redirect it. Without a usable
 state snapshot, Desknav retiles but does not attempt to manage windows.
 
 The Windows hook publishes only changes in window-mode activity to a border
-worker. It coalesces changes and restores the configured legacy colours on
-orderly shutdown. A separate hosted service reads Komorebi's named-pipe
+worker. It coalesces changes, checks the reported colours, and reapplies them
+after Komorebi resumes. It attempts to restore the legacy colours on orderly
+shutdown; Komorebi ignores colour changes while paused. A separate hosted service reads Komorebi's named-pipe
 notifications for Teams placement and Serena dismissal. Neither worker owns
 keyboard state, and neither runs on the default Kanata path.
 
