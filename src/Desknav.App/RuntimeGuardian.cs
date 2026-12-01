@@ -63,10 +63,11 @@ internal sealed class RuntimeGuardian : ReceiveActor
             Context.Watch(commands);
             ArgumentNullException.ThrowIfNull(teamsSurface);
             var teams = Context.ActorOf(
-                Props.Create(() => new TeamsCallActor(teamsSurface)),
+                Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop)),
                 "teams-call");
             Context.Watch(teams);
             Receive<KeyboardCommand.LeaveTeamsCall>(teams.Forward);
+            Receive<KeyboardCommand.JoinTeamsCall>(teams.Forward);
             Receive<KeyboardCommand.OpenHints>(command => coordinator.Tell(command, Self));
             Receive<KeyboardCommand.CloseHints>(command => coordinator.Tell(command, Self));
             Receive<KeyboardCommand>(commands.Forward);

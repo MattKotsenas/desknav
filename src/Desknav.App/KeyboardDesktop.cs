@@ -50,6 +50,8 @@ internal class KeyboardDesktop
         };
     }
 
+    internal void RequestForeground(nint window) => _ = SetForegroundWindow(window);
+
     internal virtual nint ForegroundHandle() => GetForegroundWindow();
 
     internal virtual async Task RunKomorebi(KeyboardCommand.Komorebi command)
@@ -82,7 +84,7 @@ internal class KeyboardDesktop
             throw new InvalidOperationException($"komorebic {command.Verb} exited with code {process.ExitCode}.");
     }
 
-    internal void SendShortcut(KeyboardCommand.AppShortcut shortcut)
+    internal bool SendShortcut(KeyboardCommand.AppShortcut shortcut, CancellationToken cancellationToken = default)
     {
         // Never release a modifier owned by the physical keyboard just to
         // recreate a Kanata unmod macro.
@@ -91,7 +93,7 @@ internal class KeyboardDesktop
         if (hasModifiedChord && (ModifierDown(0x10) || ModifierDown(0x11) || ModifierDown(0x12)
             || ModifierDown(0x5B) || ModifierDown(0x5C)))
         {
-            return;
+            return false;
         }
 
         var inputs = new List<Input>();
@@ -101,10 +103,13 @@ internal class KeyboardDesktop
 
         Input[] batch = [.. inputs];
         if (ForegroundHandle() != shortcut.Window)
-            return;
+            return false;
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (SendInput((uint)batch.Length, batch, Marshal.SizeOf<Input>()) != batch.Length)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not send the complete app shortcut.");
+
+        return true;
     }
 
     private static void AddChord(List<Input> inputs, ShortcutChord chord)
@@ -222,6 +227,10 @@ internal class KeyboardDesktop
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint window);
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();

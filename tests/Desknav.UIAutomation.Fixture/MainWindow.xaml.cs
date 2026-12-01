@@ -20,6 +20,20 @@ public partial class MainWindow : Window
             AddCallControl("hangup-button-more-options", "call-menu");
             AddCallControl("hangup-button", "hang-up");
         }
+        else if (argument == "prejoin")
+        {
+            Title = "Meeting join | Fixture meeting";
+            AddJoinControl("prejoin-join-button-extra", "Other control", "wrong-join");
+            AddJoinControl("prejoin-join-button", "Join now", "joined-prejoin");
+        }
+        else if (argument == "calendar")
+        {
+            Title = "Calendar | Fixture Teams";
+            for (var i = 0; i < 10; i++)
+                AddJoinControl($"calendar-filler-{i}", $"Event {i}", "wrong-join");
+            AddJoinControl("first-join", "Join Teams meeting", "joined-calendar", "First appointment");
+            AddJoinControl("second-join", "Join Teams meeting", "joined-calendar", "Second appointment");
+        }
 
         if (Environment.GetEnvironmentVariable("DESKNAV_REPORT_KEYS") == "1")
         {
@@ -58,6 +72,16 @@ public partial class MainWindow : Window
             Console.WriteLine(signal);
         };
         ((System.Windows.Controls.StackPanel)Content).Children.Add(button);
+    }
+
+    private void AddJoinControl(string automationId, string label, string signal, string? meetingName = null)
+    {
+        var button = new System.Windows.Controls.Button { Content = label, Height = 16 };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(button, automationId);
+        button.Click += (_, _) => Console.WriteLine(signal);
+        ((System.Windows.Controls.StackPanel)Content).Children.Add(meetingName is null
+            ? button
+            : new System.Windows.Controls.GroupBox { Header = meetingName, Content = button });
     }
 
     private static nint ReportHorizontalWheel(nint window, int message, nint wParam, nint lParam, ref bool handled)

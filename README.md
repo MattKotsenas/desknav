@@ -51,8 +51,10 @@ foreground. It won't send a sequence that requires its own modifiers while
 you're holding a modifier. In Teams, `Caps → x` can invoke the hang-up button
 in a background call window. Desknav leaves the controls alone if it finds
 hang-up buttons under different window titles. It treats matching titles as
-one call, as the old bridge did. Teams meeting join and window reacquisition
-are not yet available.
+one call, as the old bridge did. `Caps → a → j` joins an identifiable
+meeting or lets Teams use the selected calendar row after confirming that
+the calendar is foreground. It does not send the old toast shortcut when
+no meeting is identified. Window reacquisition is not yet available.
 
 `Caps → Space` enters pointer mode. Hold `h`, `j`, `k`, or `l` to move; hold
 `d` or `s` to slow down. Use comma and `m` to scroll up and down, and `u`
