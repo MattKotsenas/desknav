@@ -80,6 +80,9 @@ public sealed class KomorebiWindowRulesTests
         internal override Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (arguments[0] == "state")
+                return Task.FromResult(Snapshot(42));
+
             Commands.Writer.TryWrite(arguments);
             return Task.FromResult("");
         }

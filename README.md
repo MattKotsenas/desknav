@@ -87,7 +87,8 @@ console. If the hook is unresponsive, end Desknav in Task Manager. Confirm
 Desknav has exited before restarting Mousemaster, Kanata, and EventListeners
 in that order. Komorebi stays running. If you stopped Desknav while Komorebi
 was paused, or forced Desknav to exit, the green border may remain. Resume
-Komorebi if needed, then reload its configuration to restore the theme.
+Komorebi if needed, then run `komorebic replace-configuration` with the path
+to your current `komorebi.json` to restore the theme.
 
 ## Inspect UI Automation targets
 

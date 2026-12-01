@@ -120,6 +120,7 @@ public sealed class TeamsWindowPlacementTests
     [InlineData("physical-move-followed-notification", true)]
     [InlineData("command-failed", false)]
     [InlineData("foreground-changed", false)]
+    [InlineData("floated-after-move", false)]
     [InlineData("wrong-managed-window", false)]
     [InlineData("different-live-monitor", false)]
     [InlineData("disconnect", false)]
@@ -146,6 +147,8 @@ public sealed class TeamsWindowPlacementTests
 
         if (outcome == "foreground-changed")
             desktop.Foreground = OtherTeams.Handle;
+        if (outcome == "floated-after-move")
+            client.CurrentState = SnapshotJson(Teams.Handle, docked: true, floating: true);
         if (outcome == "different-live-monitor")
             desktop.WindowMonitor = new PhysicalRect(0, 0, 1920, 1080);
 
@@ -220,12 +223,16 @@ public sealed class TeamsWindowPlacementTests
 
     private sealed class RecordingClient(bool holdMove = false) : KomorebiClient
     {
+        internal string CurrentState { get; set; } = SnapshotJson(Teams.Handle);
         internal ConcurrentQueue<string> Commands { get; } = new();
         internal TaskCompletionSource MoveStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource<bool> FinishMove { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal override async Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
         {
+            if (arguments[0] == "state")
+                return CurrentState;
+
             Commands.Enqueue(string.Join(' ', arguments));
             if (holdMove && arguments[0] == "move-to-monitor")
             {

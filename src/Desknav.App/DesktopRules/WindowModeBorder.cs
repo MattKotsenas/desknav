@@ -83,13 +83,24 @@ internal sealed class WindowModeBorder : BackgroundService
         using var deadline = new CancellationTokenSource(PaintTimeout);
         try
         {
-            await Task.WhenAll(RestingColours.Select(async colour => await _client.RunAsync(deadline.Token, "border-colour",
-                active ? "166" : colour.Red, active ? "227" : colour.Green, active ? "161" : colour.Blue,
-                "--window-kind", colour.Kind)));
+            using var before = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "global-state"));
+            var expected = active
+                ? RestingColours.Select(colour => (colour.Kind, Red: "166", Green: "227", Blue: "161")).ToArray()
+                : RestingColours;
+            var current = before.RootElement.GetProperty("border_colours");
+            // Readback cannot distinguish a redundant write from the value already
+            // in Komorebi. Only send colours that actually need to change.
+            var changes = expected.Where(colour => !HasColour(current, colour)).ToArray();
+            if (changes.Length == 0)
+                return active;
+
+            await Task.WhenAll(changes.Select(async colour => await _client.RunAsync(deadline.Token, "border-colour",
+                colour.Red, colour.Green, colour.Blue, "--window-kind", colour.Kind)));
             while (true)
             {
                 using var global = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "global-state"));
-                if (HasColours(global.RootElement.GetProperty("border_colours"), active))
+                var reported = global.RootElement.GetProperty("border_colours");
+                if (expected.All(colour => HasColour(reported, colour)))
                     return active;
 
                 using var state = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "state"));
@@ -108,12 +119,10 @@ internal sealed class WindowModeBorder : BackgroundService
         }
     }
 
-    private static bool HasColours(JsonElement colours, bool active) =>
-        RestingColours.All(colour =>
-            colours.TryGetProperty(colour.Kind, out var rgb) && rgb.ValueKind == JsonValueKind.Object &&
-            Component(rgb, "r", active ? "166" : colour.Red) &&
-            Component(rgb, "g", active ? "227" : colour.Green) &&
-            Component(rgb, "b", active ? "161" : colour.Blue));
+    private static bool HasColour(JsonElement colours, (string Kind, string Red, string Green, string Blue) expected) =>
+        colours.TryGetProperty(expected.Kind, out var rgb) && rgb.ValueKind == JsonValueKind.Object &&
+        Component(rgb, "r", expected.Red) && Component(rgb, "g", expected.Green) &&
+        Component(rgb, "b", expected.Blue);
 
     private static bool Component(JsonElement rgb, string name, string expected) =>
         rgb.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&

@@ -69,7 +69,7 @@ public sealed class WindowModeBorderTests
             border.Publish(false);
             release.SetResult();
 
-            await AssertPaintAsync(client, Resting, deadline.Token);
+            await AssertPaintAsync(client, [Resting[0]], deadline.Token);
         }
         finally
         {
@@ -114,7 +114,7 @@ public sealed class WindowModeBorderTests
 
             var stopped = border.StopAsync(deadline.Token);
             release.SetResult();
-            await AssertPaintAsync(client, Resting, deadline.Token, mustFollowActivePaint: true);
+            await AssertPaintAsync(client, partialPaint ? Resting[1..] : Resting, deadline.Token, mustFollowActivePaint: true);
             await stopped;
             Assert.False(client.Commands.Reader.TryRead(out _));
         }
@@ -157,6 +157,28 @@ public sealed class WindowModeBorderTests
         }
     }
 
+    [Fact]
+    public async Task RefreshDoesNotResendAlreadyAppliedColours()
+    {
+        using var deadline = CreateDeadline();
+        var client = new RecordingClient();
+        using var border = CreateBorder(client);
+        await border.StartAsync(deadline.Token);
+        try
+        {
+            await AssertPaintAsync(client, Resting, deadline.Token);
+            while (await client.ColourReads.Reader.ReadAsync(deadline.Token) != "116") { }
+
+            border.Refresh();
+            Assert.Equal("116", await client.ColourReads.Reader.ReadAsync(deadline.Token));
+            Assert.False(client.Commands.Reader.TryRead(out _));
+        }
+        finally
+        {
+            await border.StopAsync(deadline.Token);
+        }
+    }
+
     private static WindowModeBorder CreateBorder(RecordingClient client) =>
         new(client, NullLogger<WindowModeBorder>.Instance);
 
@@ -194,6 +216,7 @@ public sealed class WindowModeBorderTests
         private readonly ConcurrentDictionary<string, string[]> _colours = new();
         private readonly Channel<bool> _changes = Channel.CreateBounded<bool>(1);
 
+        internal Channel<string> ColourReads { get; } = Channel.CreateUnbounded<string>();
         internal volatile bool Paused;
         internal TaskCompletionSource PauseObserved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -210,6 +233,7 @@ public sealed class WindowModeBorderTests
             cancellationToken.ThrowIfCancellationRequested();
             if (arguments[0] == "global-state")
             {
+                ColourReads.Writer.TryWrite(RedFor("single") ?? "");
                 return JsonSerializer.Serialize(new
                 {
                     border_colours = _colours.ToDictionary(kv => kv.Key, kv => new

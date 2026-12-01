@@ -118,8 +118,12 @@ internal sealed class TeamsWindowPlacement(
                 }
             }
 
+            if (!HoldsForeground(handle, "promote"))
+                return;
+
+            var current = KomorebiState.Parse(await client.RunAsync(token, "state"));
             token.ThrowIfCancellationRequested();
-            if (HoldsForeground(handle, "promote"))
+            if (current.FocusedTile == handle && current.IsPaused != true && HoldsForeground(handle, "promote"))
                 await client.RunAsync(token, "promote");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
