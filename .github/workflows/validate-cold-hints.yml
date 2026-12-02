@@ -1,0 +1,64 @@
+name: Verify cold Chromium hint discovery
+on:
+  push:
+    branches: [feature/uia-first-scan-validation]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Repository verification
+        run: dotnet run --project eng/build.csproj
+      - name: Desktop smoke
+        timeout-minutes: 3
+        run: dotnet run --project eng/build.csproj -- --target=DesktopSmoke --no-build=true
+  cold:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build eng/probes/ValidateColdHints -c Release
+      - name: Compare raw and hint discovery on fresh Edge profiles
+        shell: pwsh
+        run: |
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+          $dll = (Get-Item artifacts/bin/ValidateColdHints/release/ValidateColdHints.dll).FullName
+          $uri = [Uri]::new((Get-Item eng/probes/ValidateColdHints/fixture.html).FullName).AbsoluteUri
+          foreach ($trial in 1..3) {
+            foreach ($mode in 'raw', 'hints') {
+              $profile = Join-Path $env:RUNNER_TEMP "desknav-validate-$trial-$mode"
+              $browser = Start-Process -FilePath $edge -ArgumentList @("--user-data-dir=`"$profile`"", "--app=$uri", '--no-first-run', '--disable-background-mode') -PassThru
+              try {
+                $ready = [Diagnostics.Stopwatch]::StartNew()
+                do {
+                  $browser.Refresh()
+                  $handle = $browser.MainWindowHandle
+                  $title = $browser.MainWindowTitle
+                  if (!$handle -or $title -notlike '*Desknav UIA probe: ready*') { Start-Sleep -Milliseconds 100 }
+                } until (($handle -and $title -like '*Desknav UIA probe: ready*') -or $ready.Elapsed.TotalSeconds -gt 12 -or $browser.HasExited)
+                if (!$handle -or $title -notlike '*Desknav UIA probe: ready*') { throw "Edge fixture not ready." }
+                $result = & dotnet $dll $handle.ToInt64().ToString() $mode 2>&1
+                if ($LASTEXITCODE -ne 0) { throw ($result | Select-Object -First 1) }
+                Write-Output "::notice::Trial ${trial}: $result"
+              } catch {
+                Write-Output "::error::$($_.Exception.Message)"
+                throw
+              } finally {
+                if (!$browser.HasExited) { $browser.Kill($true); $browser.WaitForExit() }
+                $browser.Dispose()
+              }
+            }
+          }
