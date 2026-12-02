@@ -13,6 +13,11 @@ public sealed class WindowsTargetDiscovery : ITargetDiscovery
 {
     private readonly ITargetScanner _scanner;
 
+    public WindowsTargetDiscovery()
+        : this(CreateHintScanner())
+    {
+    }
+
     public WindowsTargetDiscovery(ITargetScanner scanner)
     {
         ArgumentNullException.ThrowIfNull(scanner);
@@ -57,6 +62,15 @@ public sealed class WindowsTargetDiscovery : ITargetDiscovery
 
         return new TargetDiscoveryResult.Succeeded(
             targets.ToImmutable());
+    }
+
+    private static ChromiumHintScanner CreateHintScanner()
+    {
+        var scanner = new WindowsTargetScanner();
+        return new ChromiumHintScanner(
+            scanner.CaptureForegroundWindowAsync,
+            scanner.CaptureWindowAsync,
+            ChromiumHintScanner.HasVisibleChromiumHost);
     }
 
     private static bool TryMap(

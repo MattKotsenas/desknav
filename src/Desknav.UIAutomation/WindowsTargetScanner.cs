@@ -512,8 +512,8 @@ public sealed partial class WindowsTargetScanner : ITargetScanner
     }
 }
 
-internal sealed class UiAutomationCaptureException(string message)
-    : InvalidOperationException(message);
+internal sealed class UiAutomationCaptureException(string message, Exception? innerException = null)
+    : InvalidOperationException(message, innerException);
 
 public sealed record UiAutomationCapture(
     UiAutomationWindowCapture Window,

@@ -591,7 +591,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
 public interface ITargetDiscovery
 {
     /// <summary>
-    /// Performs one target enumeration. Expected inability to enumerate
+    /// Discovers one target snapshot. Expected inability to enumerate
     /// returns <see cref="TargetDiscoveryResult.Failed"/>; throwing is an
     /// unexpected application failure. An expected cancellation throws an
     /// <see cref="OperationCanceledException"/> carrying the supplied token;
