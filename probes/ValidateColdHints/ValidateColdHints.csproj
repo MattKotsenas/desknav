@@ -4,6 +4,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Desknav.UIAutomation/Desknav.UIAutomation.csproj" />
+    <ProjectReference Include="../../src/Desknav.UIAutomation/Desknav.UIAutomation.csproj" />
   </ItemGroup>
 </Project>
