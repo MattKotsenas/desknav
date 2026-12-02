@@ -1,0 +1,137 @@
+using Akka.Actor;
+using Akka.Hosting;
+
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+using Desknav.App.DesktopRules;
+using Desknav.ControlPlane;
+
+using SharpHook;
+using SharpHook.Data;
+
+namespace Desknav.App;
+
+internal sealed class SharpHookKeyboardService(
+    IRequiredActor<RuntimeGuardian> runtime,
+    RuntimeOutcome outcome,
+    KeyboardDesktop desktop,
+    KeyboardHintPublication hints,
+    WindowModeBorder border,
+    IHostApplicationLifetime applicationLifetime,
+    ILogger<SharpHookKeyboardService> log)
+    : BackgroundService
+{
+    private readonly TaskCompletionSource _ready =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    internal Task Ready => _ready.Task;
+
+    protected override async Task ExecuteAsync(CancellationToken serviceStopping)
+    {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(
+            serviceStopping, applicationLifetime.ApplicationStopping);
+        var stoppingToken = stopping.Token;
+        var recipient = runtime.ActorRef;
+        var input = new KeyboardInput();
+        TargetDiscoveryRequestId? selectedHint = null;
+        var readForeground = desktop.ReadForeground;
+        var pointer = new PointerOutput(desktop, log, TimeProvider.System, DismissHint);
+        using var pointerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        var pointerRun = pointer.RunAsync(pointerStop.Token);
+        using var hook = new SimpleGlobalHook();
+        hook.HookEnabled += (_, _) => _ready.TrySetResult();
+        hook.KeyPressed += (_, args) => Handle(args, down: true);
+        hook.KeyReleased += (_, args) => Handle(args, down: false);
+
+        try
+        {
+            var running = hook.RunAsync(GlobalHookType.Keyboard, useBackgroundThread: true);
+            if (await Task.WhenAny(Ready, running).WaitAsync(TimeSpan.FromSeconds(5))
+                    .ConfigureAwait(false) == Ready)
+            {
+                using var registration = stoppingToken.Register(hook.Stop);
+                var ended = await Task.WhenAny(running, pointerRun).ConfigureAwait(false);
+                if (ended == pointerRun && !stoppingToken.IsCancellationRequested)
+                    await pointerRun.ConfigureAwait(false);
+                await running.ConfigureAwait(false);
+            }
+            else
+            {
+                await running.ConfigureAwait(false);
+            }
+
+            if (!stoppingToken.IsCancellationRequested)
+                throw new InvalidOperationException("The keyboard hook stopped unexpectedly.");
+        }
+        catch (Exception error)
+        {
+            _ready.TrySetException(error);
+            outcome.RecordFailure(error);
+            throw;
+        }
+        finally
+        {
+            await pointerStop.CancelAsync().ConfigureAwait(false);
+            try
+            {
+                await pointerRun.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (pointerStop.IsCancellationRequested)
+            {
+            }
+        }
+
+        void DismissHint(TargetDiscoveryRequestId requestId) =>
+            recipient.Tell(new KeyboardCommand.CloseHints(requestId), ActorRefs.NoSender);
+
+        void Handle(KeyboardHookEventArgs args, bool down)
+        {
+            if (stoppingToken.IsCancellationRequested
+                || (args.IsEventSimulated && !desktop.AcceptSimulatedInput))
+            {
+                return;
+            }
+
+            var key = (KeyboardKey)args.Data.RawCode;
+            // Native raw codes distinguish keys for which SharpHook has no portable key code.
+            var identity = args.Data.KeyCode == KeyCode.VcUndefined
+                ? 0x10000 + args.Data.RawCode
+                : (int)args.Data.KeyCode;
+            var label = args.Data.RawCode is >= 'A' and <= 'Z'
+                ? (char)(args.Data.RawCode + ('a' - 'A'))
+                : default;
+            var wasWindowMode = input.InWindowMode;
+            var confirmedHints = hints.Read();
+            var decision = input.Handle(key, down, readForeground, identity, label, confirmedHints);
+            args.SuppressEvent = decision.Swallow;
+            if (wasWindowMode != input.InWindowMode)
+                border.Publish(input.InWindowMode);
+            if (decision.Command is KeyboardCommand.PointAtHint point)
+                selectedHint = point.RequestId;
+            else if (decision.Command is KeyboardCommand.OpenHints)
+                selectedHint = null;
+
+            var gesture = decision.Command is KeyboardCommand.Click or KeyboardCommand.Scroll or KeyboardCommand.PointAtHint
+                ? decision.Command
+                : null;
+            pointer.Publish(input.PointerHeld, gesture);
+
+            if (gesture is not null)
+                return;
+
+            if (decision.Command is { } command)
+            {
+                recipient.Tell(command, ActorRefs.NoSender);
+            }
+            // Selection returns to typing before the point completes. Escape can
+            // still dismiss that visual without changing how the key is handled.
+            else if (down && key == KeyboardKey.Escape
+                && selectedHint is { } requestId && confirmedHints?.RequestId == requestId)
+            {
+                selectedHint = null;
+                DismissHint(requestId);
+            }
+        }
+    }
+}

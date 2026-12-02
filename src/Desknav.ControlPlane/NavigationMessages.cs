@@ -5,10 +5,6 @@ using Vogen;
 
 namespace Desknav.ControlPlane;
 
-public sealed record CommandInputObserved(GestureToken Token);
-
-public sealed record CommandSessionEnded;
-
 [ValueObject<Guid>(conversions: Conversions.None)]
 public readonly partial struct TargetDiscoveryRequestId
 {
@@ -62,7 +58,7 @@ public sealed record TargetSnapshot(
     ImmutableArray<DesktopTarget> Targets);
 
 /// <summary>
-/// Represents the exact keyboard token shared by the overlay and the future
+/// Represents the exact keyboard token shared by the overlay and the
 /// selection binding for one target.
 /// </summary>
 [ValueObject<string>(conversions: Conversions.None)]
@@ -88,7 +84,7 @@ public readonly partial struct TargetLabel
 
 /// <summary>
 /// Keeps the displayed input token bound to the exact discovered target that
-/// token will eventually select.
+/// token selects.
 /// </summary>
 public sealed record LabeledTarget
 {

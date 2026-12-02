@@ -9,86 +9,34 @@ public sealed class NavigationCoordinatorTargetDiscoveryTests
     private static readonly TimeSpan TestTimeout =
         TimeSpan.FromSeconds(10);
 
+    private static readonly Action<TargetMap?> IgnoreKeyboardHints = _ => { };
+
     [Fact]
-    public async Task PresentsOnlyCurrentSuccessfulDiscovery()
+    public async Task RoutesDiscoveryCancellationWhenReplacingOrClosingTheRound()
     {
-        using var timeout =
-            new CancellationTokenSource(TestTimeout);
-        var presentations = RecordingActor.CreateChannel(2);
-        var discovery = new ControllableTargetDiscovery(timeout.Token);
+        using var timeout = new CancellationTokenSource(TestTimeout);
+        var discovery = RecordingActor.CreateChannel(4);
         var system = ActorSystem.Create(
             $"navigation-target-discovery-{Guid.NewGuid():N}");
 
         try
         {
-            var overlayOwner = system.ActorOf(
-                Props.Create(
-                    () => new RecordingActor(presentations.Writer)));
-            var coordinator = system.ActorOf(
-                NavigationCoordinator.CreateProps(
-                    TargetDiscoveryActor.CreateProps(
-                        discovery,
-                        TimeSpan.FromHours(1)),
-                    ActorRefs.Nobody,
-                    overlayOwner));
-            var targetDiscoveryOwner =
-                await ActorTestHelpers
-                    .ResolveTargetDiscoveryAsync(
-                        system,
-                        coordinator,
-                        timeout.Token);
-            var connectionId = KanataConnectionId.New();
+            var discoveryProps = RecordingActor.CreateProps(discovery.Writer);
+            var coordinator = system.ActorOf(Props.Create(() =>
+                new NavigationCoordinator(discoveryProps, ActorRefs.Nobody, IgnoreKeyboardHints)));
+            var first = TargetDiscoveryRequestId.New();
+            var second = TargetDiscoveryRequestId.New();
+            Assert.NotEqual(first, second);
 
-            ObserveTargetCommand(coordinator, connectionId, 1);
-            var obsolete = await discovery.ReadStartedCallAsync();
+            coordinator.Tell(new KeyboardCommand.OpenHints(first));
+            Assert.Equal(new DiscoverTargets(first), await discovery.Reader.ReadAsync(timeout.Token));
 
-            ObserveTargetCommand(coordinator, connectionId, 3);
-            var (obsoleteCancellation, superseded) =
-                await discovery.ReadCancellationAndStartAsync();
-            Assert.Same(obsolete, obsoleteCancellation.Call);
+            coordinator.Tell(new KeyboardCommand.OpenHints(second));
+            Assert.Equal(new CancelTargetDiscovery(first), await discovery.Reader.ReadAsync(timeout.Token));
+            Assert.Equal(new DiscoverTargets(second), await discovery.Reader.ReadAsync(timeout.Token));
 
-            obsolete.Complete();
-            ObserveTargetCommand(coordinator, connectionId, 5);
-            var (supersededCancellation, current) =
-                await discovery.ReadCancellationAndStartAsync();
-            Assert.Same(superseded, supersededCancellation.Call);
-            await ActorTestHelpers.FlushAsync(
-                targetDiscoveryOwner,
-                timeout.Token);
-            await ActorTestHelpers.FlushAsync(
-                coordinator,
-                timeout.Token);
-            await ActorTestHelpers.FlushAsync(
-                overlayOwner,
-                timeout.Token);
-            Assert.False(presentations.Reader.TryRead(out _));
-
-            var currentTargets = new[]
-            {
-                new DesktopTarget(
-                    TargetId.New(),
-                    new PhysicalRect(-1200, 40, 640, 480)),
-                new DesktopTarget(
-                    TargetId.New(),
-                    new PhysicalRect(100, 200, 800, 600)),
-            };
-            current.Complete(currentTargets);
-
-            var presentation = Assert.IsType<ApplyTargetPresentation>(
-                await presentations.Reader.ReadAsync(timeout.Token));
-            var visible = Assert.IsType<TargetPresentation.Visible>(
-                presentation.Presentation);
-            Assert.Equal(
-                PresentationRevision.From(1),
-                presentation.Revision);
-            Assert.Equal(
-                currentTargets,
-                visible.Map.Targets
-                    .Select(static target => target.Target));
-
-            overlayOwner.Tell(PoisonPill.Instance);
-            await presentations.Reader.Completion.WaitAsync(timeout.Token);
-            superseded.Complete();
+            coordinator.Tell(new KeyboardCommand.CloseHints(second));
+            Assert.Equal(new CancelTargetDiscovery(second), await discovery.Reader.ReadAsync(timeout.Token));
         }
         finally
         {
@@ -109,11 +57,10 @@ public sealed class NavigationCoordinatorTargetDiscoveryTests
             system.ActorOf(
                 Props.Create(
                     () => new RuntimeFailureTestParent(
-                        NavigationCoordinator.CreateProps(
-                            Props.Create(
-                                () => new FailingConstructionActor()),
+                        Props.Create(() => new NavigationCoordinator(
+                            Props.Create(() => new FailingConstructionActor()),
                             ActorRefs.Nobody,
-                            ActorRefs.Nobody))));
+                            IgnoreKeyboardHints)))));
 
             await system.WhenTerminated.WaitAsync(timeout.Token);
         }
@@ -136,10 +83,10 @@ public sealed class NavigationCoordinatorTargetDiscoveryTests
             system.ActorOf(
                 Props.Create(
                     () => new RuntimeFailureTestParent(
-                        NavigationCoordinator.CreateProps(
+                        Props.Create(() => new NavigationCoordinator(
                             Props.Create(() => new FailingActor()),
                             ActorRefs.Nobody,
-                            ActorRefs.Nobody))));
+                            IgnoreKeyboardHints)))));
 
             await system.WhenTerminated.WaitAsync(timeout.Token);
         }
@@ -154,23 +101,6 @@ public sealed class NavigationCoordinatorTargetDiscoveryTests
         using var timeout =
             new CancellationTokenSource(TestTimeout);
         await system.Terminate().WaitAsync(timeout.Token);
-    }
-
-    private static void ObserveTargetCommand(
-        IActorRef coordinator,
-        KanataConnectionId connectionId,
-        long firstSequence)
-    {
-        coordinator.Tell(
-            new GestureObserved(
-                connectionId,
-                KanataFrameSequence.From(firstSequence),
-                new GestureToken("command", "spc")));
-        coordinator.Tell(
-            new GestureObserved(
-                connectionId,
-                KanataFrameSequence.From(firstSequence + 1),
-                new GestureToken("pointer", "f")));
     }
 
     private sealed class FailingActor : ReceiveActor

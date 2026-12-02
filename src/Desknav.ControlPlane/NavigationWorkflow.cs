@@ -9,66 +9,6 @@ internal static class NavigationWorkflow
 {
     public static NavigationDecision Decide(
         NavigationWorkflowState state,
-        KeyboardLayerObserved observed)
-    {
-        var report = new NavigationEffect.ReportKeyboardLayer(observed);
-        return observed.Layer.Value switch
-        {
-            "base" => EndCommandSession(state, report),
-            "command" => Decision(
-                state with
-                {
-                    CommandProgress = CommandProgress.Command,
-                },
-                report),
-            _ => Decision(state, report),
-        };
-    }
-
-    public static NavigationDecision Decide(
-        NavigationWorkflowState state,
-        KeyboardLayerUnavailable unavailable) =>
-        EndCommandSession(
-            state,
-            new NavigationEffect.ReportKeyboardLayerUnavailable(unavailable));
-
-    public static NavigationDecision Decide(
-        NavigationWorkflowState state,
-        GestureObserved observed,
-        Func<TargetDiscoveryRequestId> nextRequestId)
-    {
-        var reportInput =
-            new NavigationEffect.ReportCommandInput(observed.Token);
-
-        if (observed.Token.Key == "esc")
-        {
-            return EndCommandSession(state, reportInput);
-        }
-
-        if (observed.Token is { Context: "command", Key: "spc" })
-        {
-            return Decision(
-                state with
-                {
-                    CommandProgress = CommandProgress.PointerPrefix,
-                },
-                reportInput);
-        }
-
-        if (observed.Token is not { Context: "pointer", Key: "f" }
-            || state.CommandProgress != CommandProgress.PointerPrefix)
-        {
-            return Decision(state, reportInput);
-        }
-
-        return StartTargetDiscovery(
-            state,
-            nextRequestId(),
-            reportInput);
-    }
-
-    public static NavigationDecision Decide(
-        NavigationWorkflowState state,
         TargetDiscoveryCompleted completed)
     {
         if (state.TargetDiscovery is not TargetDiscoveryLifecycle.Active active
@@ -82,12 +22,11 @@ internal static class NavigationWorkflow
             TargetDiscoveryResult.Succeeded succeeded =>
                 CompleteTargetDiscovery(
                     state,
-                    active,
                     new TargetSnapshot(
                         completed.RequestId,
                         succeeded.Targets)),
             TargetDiscoveryResult.Failed =>
-                FailTargetDiscovery(state, active),
+                Decision(state with { TargetDiscovery = new TargetDiscoveryLifecycle.Idle() }),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(completed),
                 completed,
@@ -97,10 +36,9 @@ internal static class NavigationWorkflow
 
     private static NavigationDecision CompleteTargetDiscovery(
         NavigationWorkflowState state,
-        TargetDiscoveryLifecycle.Active active,
         TargetSnapshot snapshot)
     {
-        var idle = new TargetDiscoveryLifecycle.Idle(active.Generation);
+        var idle = new TargetDiscoveryLifecycle.Idle();
         if (snapshot.Targets.IsEmpty)
         {
             return Decision(
@@ -126,18 +64,6 @@ internal static class NavigationWorkflow
                 presentation));
     }
 
-    private static NavigationDecision FailTargetDiscovery(
-        NavigationWorkflowState state,
-        TargetDiscoveryLifecycle.Active active)
-    {
-        return Decision(
-            state with
-            {
-                TargetDiscovery =
-                    new TargetDiscoveryLifecycle.Idle(active.Generation),
-            });
-    }
-
     public static NavigationDecision Decide(
         NavigationWorkflowState state,
         TargetPresentationApplied applied)
@@ -157,82 +83,38 @@ internal static class NavigationWorkflow
             });
     }
 
-    private static NavigationDecision StartTargetDiscovery(
-        NavigationWorkflowState state,
-        TargetDiscoveryRequestId nextRequestId,
-        NavigationEffect.ReportCommandInput reportInput)
+    internal static NavigationDecision OpenKeyboardHints(
+        NavigationWorkflowState state, TargetDiscoveryRequestId requestId)
     {
-        var previousRequestId = state.TargetDiscovery
-            is TargetDiscoveryLifecycle.Active active
-                ? active.RequestId
-                : (TargetDiscoveryRequestId?)null;
         var invalidated = InvalidatePresentation(state.Presentation);
-        var highWatermark = GenerationHighWatermark(
-            state.TargetDiscovery,
-            invalidated.Presentation);
-        var nextGeneration = highWatermark is { } previousGeneration
-            ? WorkflowGeneration.From(previousGeneration.Value + 1)
-            : WorkflowGeneration.From(1);
-        var nextState = state with
-        {
-            CommandProgress = CommandProgress.Command,
-            TargetDiscovery = new TargetDiscoveryLifecycle.Active(
-                nextGeneration,
-                nextRequestId),
-            Presentation = invalidated.Presentation,
-        };
+        var effects = invalidated.Effects.ToBuilder();
+        if (state.TargetDiscovery is TargetDiscoveryLifecycle.Active active)
+            effects.Add(new NavigationEffect.CancelDiscovery(active.RequestId));
 
-        if (previousRequestId is { } previous)
-        {
-            return Decision(
-                nextState,
-                reportInput,
-                invalidated.Effects,
-                new NavigationEffect.CancelDiscovery(previous),
-                new NavigationEffect.RequestTargetDiscovery(nextRequestId));
-        }
-
-        return Decision(
-            nextState,
-            reportInput,
-            invalidated.Effects,
-            new NavigationEffect.RequestTargetDiscovery(nextRequestId));
+        effects.Add(new NavigationEffect.RequestTargetDiscovery(requestId));
+        return new NavigationDecision(
+            new NavigationWorkflowState(new TargetDiscoveryLifecycle.Active(requestId), invalidated.Presentation),
+            effects.ToImmutable());
     }
 
-    private static NavigationDecision EndCommandSession(
-        NavigationWorkflowState state,
-        NavigationEffect report)
+    internal static NavigationDecision CloseKeyboardHints(
+        NavigationWorkflowState state, TargetDiscoveryRequestId requestId)
     {
-        if (state.CommandProgress == CommandProgress.Inactive)
-        {
-            return Decision(state, report);
-        }
+        var pending = state.TargetDiscovery is TargetDiscoveryLifecycle.Active active
+            && active.RequestId == requestId;
+        var visible = state.Presentation.Presentation is TargetPresentation.Visible presentation
+            && presentation.Map.RequestId == requestId;
+        if (!pending && !visible)
+            return Decision(state);
 
         var invalidated = InvalidatePresentation(state.Presentation);
-        var ended = state with
-        {
-            CommandProgress = CommandProgress.Inactive,
-            TargetDiscovery = new TargetDiscoveryLifecycle.Idle(
-                GenerationHighWatermark(
-                    state.TargetDiscovery,
-                    invalidated.Presentation)),
-            Presentation = invalidated.Presentation,
-        };
-        if (state.TargetDiscovery is TargetDiscoveryLifecycle.Active active)
-        {
-            return Decision(
-                ended,
-                report,
-                invalidated.Effects,
-                new NavigationEffect.CancelDiscovery(active.RequestId),
-                new NavigationEffect.ReportCommandSessionEnded());
-        }
+        var effects = invalidated.Effects;
+        if (pending)
+            effects = effects.Add(new NavigationEffect.CancelDiscovery(requestId));
 
-        return Decision(
-            ended,
-            report,
-            invalidated.Effects,
-            new NavigationEffect.ReportCommandSessionEnded());
+        return new NavigationDecision(
+            new NavigationWorkflowState(new TargetDiscoveryLifecycle.Idle(), invalidated.Presentation),
+            effects);
     }
 
     private static PresentationInvalidation InvalidatePresentation(
@@ -255,36 +137,6 @@ internal static class NavigationWorkflow
             new PresentationLifecycle.Applying(revision, hidden),
             [new NavigationEffect.ApplyTargetPresentation(revision, hidden)]);
     }
-
-    private static WorkflowGeneration? GenerationHighWatermark(
-        TargetDiscoveryLifecycle discovery,
-        PresentationLifecycle presentation)
-    {
-        var discoveryValue = discovery switch
-        {
-            TargetDiscoveryLifecycle.Active active =>
-                active.Generation.Value,
-            TargetDiscoveryLifecycle.Idle
-            { LastGeneration: { } generation } =>
-                generation.Value,
-            TargetDiscoveryLifecycle.Idle => 0,
-            _ => throw new InvalidOperationException(
-                "Unknown target discovery lifecycle."),
-        };
-        var lastValue = Math.Max(
-            discoveryValue,
-            presentation.Revision.Value);
-        return lastValue == 0
-            ? null
-            : WorkflowGeneration.From(lastValue);
-    }
-
-    private static NavigationDecision Decision(
-        NavigationWorkflowState state,
-        NavigationEffect first,
-        ImmutableArray<NavigationEffect> additional,
-        params NavigationEffect[] remaining) =>
-        new(state, [first, .. additional, .. remaining]);
 
     private static NavigationDecision Decision(
         NavigationWorkflowState state,

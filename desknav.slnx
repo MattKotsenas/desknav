@@ -10,7 +10,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Desknav.App.Tests/Desknav.App.Tests.csproj" />
     <Project Path="tests/Desknav.ControlPlane.Tests/Desknav.ControlPlane.Tests.csproj" />
-    <Project Path="tests/Desknav.Kanata.Tests/Desknav.Kanata.Tests.csproj" />
     <Project Path="tests/Desknav.UI.Core.Tests/Desknav.UI.Core.Tests.csproj" />
     <Project Path="tests/Desknav.UI.Wpf.Tests/Desknav.UI.Wpf.Tests.csproj" />
     <Project Path="tests/Desknav.UIAutomation.Fixture/Desknav.UIAutomation.Fixture.csproj" />

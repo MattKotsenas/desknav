@@ -24,16 +24,4 @@ internal static class ActorTestHelpers
                 Timeout.InfiniteTimeSpan,
                 cancellationToken);
     }
-
-    public static async Task PoisonTargetDiscoveryAsync(
-        ActorSystem system,
-        IActorRef parent,
-        CancellationToken cancellationToken)
-    {
-        var targetDiscovery = await ResolveTargetDiscoveryAsync(
-            system,
-            parent,
-            cancellationToken);
-        targetDiscovery.Tell(PoisonPill.Instance);
-    }
 }

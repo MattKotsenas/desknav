@@ -3,6 +3,7 @@ using Akka.Event;
 
 using Microsoft.Extensions.Hosting;
 
+using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 using Desknav.UI;
 
@@ -25,7 +26,14 @@ internal sealed class RuntimeGuardian : ReceiveActor
         ITargetDiscovery targetDiscovery,
         IOverlayRenderer overlayRenderer,
         IHostApplicationLifetime applicationLifetime,
-        RuntimeOutcome outcome)
+        RuntimeOutcome outcome,
+        KeyboardDesktop keyboardDesktop,
+        KeyboardHintPublication keyboardHints,
+        TeamsCallSurface teamsSurface,
+        WindowReacquisition reacquisition,
+        LocalDesktopActions localActions,
+        KomorebiClient komorebiClient,
+        SweepFocusGate sweepFocusGate)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -33,24 +41,35 @@ internal sealed class RuntimeGuardian : ReceiveActor
         var overlay = Context.ActorOf(
             OverlayActor.CreateProps(overlayRenderer),
             "overlay");
+        var discovery = TargetDiscoveryActor.CreateProps(targetDiscovery, TargetDiscoveryTimeout);
         var coordinator = Context.ActorOf(
-            NavigationCoordinator.CreateProps(
-                TargetDiscoveryActor.CreateProps(
-                    targetDiscovery,
-                    TargetDiscoveryTimeout),
-                ActorRefs.Nobody,
-                overlay),
+            Props.Create(() => new NavigationCoordinator(discovery, overlay, keyboardHints.Publish)),
             "coordinator");
-        var kanata = Context.ActorOf(
-            KanataActor.CreateProps(coordinator),
-            "kanata");
         Context.Watch(overlay);
         Context.Watch(coordinator);
-        Context.Watch(kanata);
 
         Receive<RuntimeFailure>(failure => StopApplication(failure.Cause));
         Receive<Terminated>(Handle);
-        ReceiveAny(kanata.Forward);
+        var stopping = applicationLifetime.ApplicationStopping;
+        var commands = Context.ActorOf(
+            Props.Create(() => new KeyboardCommandActor(
+                keyboardDesktop, localActions, komorebiClient, sweepFocusGate, stopping)),
+            "keyboard-commands");
+        Context.Watch(commands);
+        var sweep = Context.ActorOf(
+            Props.Create(() => new WindowReacquisitionActor(reacquisition, stopping)),
+            "window-reacquisition");
+        Context.Watch(sweep);
+        Receive<KeyboardCommand.ReacquireWindows>(sweep.Forward);
+        var teams = Context.ActorOf(
+            Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop, stopping)),
+            "teams-call");
+        Context.Watch(teams);
+        Receive<KeyboardCommand.LeaveTeamsCall>(teams.Forward);
+        Receive<KeyboardCommand.JoinTeamsCall>(teams.Forward);
+        Receive<KeyboardCommand.OpenHints>(command => coordinator.Tell(command, Self));
+        Receive<KeyboardCommand.CloseHints>(command => coordinator.Tell(command, Self));
+        Receive<KeyboardCommand>(commands.Forward);
     }
 
     protected override SupervisorStrategy SupervisorStrategy() =>

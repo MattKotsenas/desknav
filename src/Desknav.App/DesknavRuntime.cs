@@ -1,4 +1,3 @@
-using System.Net;
 using System.Windows.Threading;
 
 using Akka.Actor;
@@ -7,8 +6,9 @@ using Akka.Hosting;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
+using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 using Desknav.UI;
 using Desknav.UI.Wpf;
@@ -29,23 +29,24 @@ internal static class DesknavRuntime
             .CreateDefaultBuilder(args)
             .UseConsoleLifetime()
             .ConfigureServices(
-                (_, services) =>
+                services =>
                 {
-                    services
-                        .AddOptionsWithValidateOnStart<
-                            KanataOptions,
-                            KanataOptionsValidator>()
-                        .BindConfiguration(KanataOptions.SectionName);
-                    services.AddSingleton(
-                        provider => IPEndPoint.Parse(
-                            provider
-                                .GetRequiredService<
-                                    IOptions<KanataOptions>>()
-                                .Value
-                                .Endpoint));
+                    services.AddSingleton<KeyboardDesktop>();
+                    services.AddSingleton<TeamsCallSurface>();
+                    services.AddSingleton<KomorebiClient>();
+                    services.AddSingleton(provider => new KomorebiEventReader(
+                        provider.GetRequiredService<KomorebiClient>(),
+                        provider.GetRequiredService<ILogger<KomorebiEventReader>>()));
+                    services.AddSingleton<LocalDesktopActions>();
+                    services.AddSingleton<WindowModeBorder>();
+                    services.AddSingleton<SweepFocusGate>();
+                    services.AddSingleton(provider => new WindowReacquisition(
+                        provider.GetRequiredService<KomorebiClient>(),
+                        provider.GetRequiredService<ILogger<WindowReacquisition>>(),
+                        provider.GetRequiredService<SweepFocusGate>()));
+                    services.AddSingleton<KeyboardHintPublication>();
+
                     services.AddSingleton(dispatcher);
-                    services.AddSingleton<IKanataFrameParser, KanataFrameParser>();
-                    services.AddSingleton<KanataTcpIngress>();
                     services.AddSingleton<ITargetScanner, WindowsTargetScanner>();
                     services.AddSingleton<
                         ITargetDiscovery,
@@ -75,7 +76,9 @@ internal static class DesknavRuntime
                                         runtime);
                                 });
                         });
-                    services.AddHostedService<KanataIngressService>();
+                    services.AddHostedService(provider => provider.GetRequiredService<WindowModeBorder>());
+                    services.AddHostedService<KomorebiWindowRules>();
+                    services.AddHostedService<SharpHookKeyboardService>();
                 });
     }
 }
