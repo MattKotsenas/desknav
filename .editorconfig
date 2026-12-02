@@ -387,6 +387,6 @@ dotnet_naming_style.s_camelcase.required_suffix =
 dotnet_naming_style.s_camelcase.word_separator =
 dotnet_naming_style.s_camelcase.capitalization = camel_case
 
-# Desktop interop declarations must use the source generator.
+# Require source generation where the SDK offers a LibraryImport migration.
 [src/Desknav.App/**.cs]
 dotnet_diagnostic.SYSLIB1054.severity = error
