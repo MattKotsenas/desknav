@@ -9,6 +9,19 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        try
+        {
+            return Run(args);
+        }
+        catch (Exception error) when (args.Length >= 2)
+        {
+            File.WriteAllText(args[0] + ".error", error.ToString());
+            return 4;
+        }
+    }
+
+    private static int Run(string[] args)
+    {
         var app = new Application();
         var window = new Window { Title = "Loading", Width = 640, Height = 480 };
         if (args is ["native"])
