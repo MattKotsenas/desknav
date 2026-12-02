@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Desknav.App.DesktopRules;
 
-internal sealed class LocalDesktopActions
+internal sealed partial class LocalDesktopActions
 {
     private const uint SndAsync = 0x0001;
     private const uint SndNoDefault = 0x0002;
@@ -123,7 +123,7 @@ internal sealed class LocalDesktopActions
         return process is not null;
     }
 
-    [DllImport("winmm.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [LibraryImport("winmm.dll", StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PlaySoundW(string sound, nint module, uint flags);
+    private static partial bool PlaySoundW(string sound, nint module, uint flags);
 }

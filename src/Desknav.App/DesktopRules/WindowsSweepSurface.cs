@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Desknav.App.DesktopRules;
 
@@ -19,7 +18,7 @@ internal sealed record SweepWindow(
     SweepWindowIdentity Identity, string Title, string ProcessName, int Width, int Height,
     bool Visible, bool Cloaked, bool Child, bool ToolWindow, bool NoActivate);
 
-internal sealed class WindowsSweepSurface : IWindowSweepSurface
+internal sealed partial class WindowsSweepSurface : IWindowSweepSurface
 {
     private const int WindowStyle = -16;
     private const int ExtendedWindowStyle = -20;
@@ -28,7 +27,7 @@ internal sealed class WindowsSweepSurface : IWindowSweepSurface
     private const int NoActivateStyle = 0x08000000;
     private const uint CloakedAttribute = 14;
 
-    public IReadOnlyList<SweepWindow> Enumerate()
+    public unsafe IReadOnlyList<SweepWindow> Enumerate()
     {
         var handles = new List<nint>();
         if (!EnumWindows((handle, _) =>
@@ -46,14 +45,16 @@ internal sealed class WindowsSweepSurface : IWindowSweepSurface
             if (GetIdentity(handle) is not { } identity || !GetWindowRect(handle, out var rect))
                 continue;
 
-            var title = new StringBuilder(Math.Max(0, GetWindowTextLengthW(handle)) + 1);
-            _ = GetWindowTextW(handle, title, title.Capacity);
+            var title = new char[Math.Max(0, GetWindowTextLengthW(handle)) + 1];
+            int titleLength;
+            fixed (char* buffer = title)
+                titleLength = GetWindowTextW(handle, buffer, title.Length);
             var style = GetWindowLongW(handle, WindowStyle);
             var extendedStyle = GetWindowLongW(handle, ExtendedWindowStyle);
             _ = DwmGetWindowAttribute(handle, CloakedAttribute, out var cloaked, sizeof(int));
 
             windows.Add(new SweepWindow(
-                identity, title.ToString(), GetProcessName(identity.ProcessId),
+                identity, new string(title, 0, titleLength), GetProcessName(identity.ProcessId),
                 rect.Right - rect.Left, rect.Bottom - rect.Top,
                 IsWindowVisible(handle), cloaked != 0, (style & ChildStyle) != 0,
                 (extendedStyle & ToolWindowStyle) != 0, (extendedStyle & NoActivateStyle) != 0));
@@ -137,61 +138,61 @@ internal sealed class WindowsSweepSurface : IWindowSweepSurface
     [return: MarshalAs(UnmanagedType.Bool)]
     private delegate bool EnumWindowsCallback(nint handle, nint parameter);
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumWindows(EnumWindowsCallback callback, nint parameter);
+    private static partial bool EnumWindows(EnumWindowsCallback callback, nint parameter);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindowVisible(nint handle);
+    private static partial bool IsWindowVisible(nint handle);
 
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern int GetWindowTextLengthW(nint handle);
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextLengthW(nint handle);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetWindowTextW(nint handle, StringBuilder title, int capacity);
+    [LibraryImport("user32.dll")]
+    private static unsafe partial int GetWindowTextW(nint handle, char* title, int capacity);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetWindowRect(nint handle, out Rect rect);
+    private static partial bool GetWindowRect(nint handle, out Rect rect);
 
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern int GetWindowLongW(nint handle, int index);
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowLongW(nint handle, int index);
 
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(nint handle, out uint processId);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint handle, out uint processId);
 
-    [DllImport("kernel32.dll")]
-    private static extern uint GetCurrentThreadId();
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
 
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int key);
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int key);
 
-    [DllImport("user32.dll")]
-    private static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);
+    [LibraryImport("user32.dll")]
+    private static partial void keybd_event(byte key, byte scan, uint flags, nuint extra);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AttachThreadInput(uint thread, uint other, [MarshalAs(UnmanagedType.Bool)] bool attach);
+    private static partial bool AttachThreadInput(uint thread, uint other, [MarshalAs(UnmanagedType.Bool)] bool attach);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ShowWindow(nint handle, int command);
+    private static partial bool ShowWindow(nint handle, int command);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool BringWindowToTop(nint handle);
+    private static partial bool BringWindowToTop(nint handle);
 
-    [DllImport("user32.dll")]
-    private static extern nint SetActiveWindow(nint handle);
+    [LibraryImport("user32.dll")]
+    private static partial nint SetActiveWindow(nint handle);
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmGetWindowAttribute(nint handle, uint attribute, out int value, int size);
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmGetWindowAttribute(nint handle, uint attribute, out int value, int size);
 
-    [DllImport("user32.dll")]
-    private static extern nint GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetForegroundWindow(nint handle);
+    private static partial bool SetForegroundWindow(nint handle);
 }
