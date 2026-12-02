@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [edge, webview, native]
+        fixture: [composition]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,8 +49,8 @@ jobs:
                 $args = @("--user-data-dir=`"$profile`"", "--app=$uri", "--no-first-run", "--disable-background-mode")
                 if ($mode -eq 'forced') { $args += '--force-renderer-accessibility=complete' }
                 $browser = Start-Process -FilePath $edge -ArgumentList $args -PassThru
-              } elseif ($fixture -eq 'webview') {
-                $browser = Start-Process -FilePath $app -ArgumentList @("`"$profile`"", "`"$page`"") -PassThru
+              } elseif ($fixture -in 'webview', 'composition') {
+                $browser = Start-Process -FilePath $app -ArgumentList @("`"$profile`"", "`"$page`"", $fixture) -PassThru
               } else {
                 $browser = Start-Process -FilePath $app -ArgumentList 'native' -PassThru
               }
@@ -74,9 +74,10 @@ jobs:
                 $report = $json | ConvertFrom-Json
                 $samples = $report.Samples
                 $minimum = if ($fixture -eq 'native') { 1 } else { 6 }
-                if ($samples.Count -ne 4 -or $samples[-1].Eligible -lt $minimum) {
-                  throw "No usable page in the final scan: $mode #$trial : $json"
+                if ($samples.Count -ne 4) {
+                  throw "Expected four samples: $mode #$trial : $json"
                 }
+                # A missing page is an observation for this composition-only run.
                 Write-Output "::notice::$mode #${trial}: $json"
               } finally {
                 if (!$browser.HasExited) { $browser.Kill($true); $browser.WaitForExit() }

@@ -18,7 +18,9 @@ internal static class Program
             return app.Run(window);
         }
 
-        var view = new WebView2();
+        IWebView2 view = args.Length == 3 && args[2] == "composition"
+            ? new WebView2CompositionControl()
+            : new WebView2();
         window.Content = view;
         window.Loaded += async (_, _) =>
         {
