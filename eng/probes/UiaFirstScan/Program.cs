@@ -1,9 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Windows.Automation;
 using Desknav.UIAutomation;
 
-if (args is not ["--foreground"] && (args.Length != 1 ||
+if (args is not ["--foreground"] && (args.Length is < 1 or > 2 ||
     !long.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ||
     parsed == 0))
 {
@@ -12,6 +13,27 @@ if (args is not ["--foreground"] && (args.Length != 1 ||
 }
 
 var foreground = args[0] == "--foreground";
+var warm = args.Length == 2 ? args[1] : "none";
+if (warm is not ("none" or "root" or "child"))
+    return 2;
+
+Warmup? warmup = null;
+if (warm != "none")
+{
+    var target = (nint)long.Parse(args[0], CultureInfo.InvariantCulture);
+    warmup = await Task.Run(() =>
+    {
+        var clock = Stopwatch.StartNew();
+        var hosts = ProbeWindows.VisibleChromiumHosts(target);
+        if (hosts.Length != 1)
+            return new Warmup(warm, hosts.Length, null, clock.Elapsed.TotalMilliseconds);
+        var root = AutomationElement.FromHandle(hosts[0]);
+        var type = warm == "root"
+            ? root?.Current.ControlType?.ProgrammaticName
+            : root is null ? null : TreeWalker.ControlViewWalker.GetFirstChild(root)?.Current.ControlType?.ProgrammaticName;
+        return new Warmup(warm, hosts.Length, type, clock.Elapsed.TotalMilliseconds);
+    });
+}
 if (foreground)
 {
     Console.Error.WriteLine("Switch to the app now. The first scan starts in four seconds.");
@@ -37,7 +59,7 @@ foreach (var delay in new[] { 0, 250, 1000 })
     samples.Add(Describe(next, clock.Elapsed.TotalMilliseconds));
 }
 
-Console.WriteLine(JsonSerializer.Serialize(samples));
+Console.WriteLine(JsonSerializer.Serialize(new { Warmup = warmup, Samples = samples }));
 return 0;
 
 static Sample Describe(UiAutomationCapture capture, double elapsedMs)
@@ -54,9 +76,18 @@ static Sample Describe(UiAutomationCapture capture, double elapsedMs)
         .Select(element => element.TreePath).ToArray();
     var documentDescendants = capture.Elements.Count(element => documents.Any(path =>
         element.TreePath.Length > path.Length && element.TreePath.AsSpan(0, path.Length).SequenceEqual(path.AsSpan())));
+    var hostClock = Stopwatch.StartNew();
+    // Measure the cost if run only after a document-less capture.
+    var hosts = ProbeWindows.VisibleChromiumHosts((nint)capture.Window.WindowHandle);
+    var hostMs = hostClock.Elapsed.TotalMilliseconds;
+    var hostNodes = capture.Elements.Count(element =>
+        element.NativeWindowHandle is int handle && hosts.Contains((nint)handle));
     return new(capture.Elements.Length, eligible.Length, distinctOrigins, documents.Length, documentDescendants,
-        elapsedMs, exclusions, types);
+        hosts.Length, hostNodes, hostMs, elapsedMs, exclusions, types);
 }
 
 internal sealed record Sample(int Elements, int Eligible, int DistinctOrigins, int Documents,
-    int DocumentDescendants, double DurationMs, Dictionary<string, int> Exclusions, Dictionary<string, int> EligibleTypes);
+    int DocumentDescendants, int VisibleHosts, int HostNodesInCapture, double HostEnumerationMs, double DurationMs,
+    Dictionary<string, int> Exclusions, Dictionary<string, int> EligibleTypes);
+
+internal sealed record Warmup(string Mode, int VisibleHosts, string? QueriedType, double DurationMs);

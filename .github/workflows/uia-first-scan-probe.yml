@@ -7,7 +7,11 @@ permissions:
 jobs:
   scan:
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [edge, webview, native]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,21 +21,39 @@ jobs:
           global-json-file: global.json
       - name: Build the scanner probe
         run: dotnet build eng/probes/UiaFirstScan -c Release
+      - name: Build fixture
+        if: matrix.fixture != 'edge'
+        run: dotnet build eng/probes/UiaWebViewFixture -c Release
       - name: Scan an already-rendered page before and after requesting UIA
         shell: pwsh
         run: |
+          $fixture = '${{ matrix.fixture }}'
           $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
-          if (!(Test-Path $edge)) { throw 'Edge is not installed on this runner.' }
-          $version = (Get-Item $edge).VersionInfo.FileVersion
-          Write-Output "::notice::Microsoft Edge $version"
           $dll = (Get-Item artifacts/bin/UiaFirstScan/release/UiaFirstScan.dll).FullName
-          $uri = [Uri]::new((Get-Item eng/probes/UiaFirstScan/fixture.html).FullName).AbsoluteUri
+          $page = (Get-Item eng/probes/UiaFirstScan/fixture.html).FullName
+          $uri = [Uri]::new($page).AbsoluteUri
+          $modes = @('none', 'root', 'child')
+          if ($fixture -eq 'edge') {
+            if (!(Test-Path $edge)) { throw 'Edge is not installed on this runner.' }
+            $version = (Get-Item $edge).VersionInfo.FileVersion
+            Write-Output "::notice::Microsoft Edge $version"
+            $modes += 'forced'
+          } else {
+            $app = (Get-Item artifacts/bin/UiaWebViewFixture/release/UiaWebViewFixture.exe).FullName
+            if ($fixture -eq 'native') { $modes = @('none') }
+          }
           foreach ($trial in 1..3) {
-            foreach ($mode in 'default', 'delayed', 'forced') {
-              $profile = Join-Path $env:RUNNER_TEMP "desknav-uia-$mode-$trial"
-              $args = @("--user-data-dir=`"$profile`"", "--app=$uri", "--no-first-run", "--disable-background-mode")
-              if ($mode -eq 'forced') { $args += '--force-renderer-accessibility=complete' }
-              $browser = Start-Process -FilePath $edge -ArgumentList $args -PassThru
+            foreach ($mode in $modes) {
+              $profile = Join-Path $env:RUNNER_TEMP "desknav-uia-$fixture-$mode-$trial"
+              if ($fixture -eq 'edge') {
+                $args = @("--user-data-dir=`"$profile`"", "--app=$uri", "--no-first-run", "--disable-background-mode")
+                if ($mode -eq 'forced') { $args += '--force-renderer-accessibility=complete' }
+                $browser = Start-Process -FilePath $edge -ArgumentList $args -PassThru
+              } elseif ($fixture -eq 'webview') {
+                $browser = Start-Process -FilePath $app -ArgumentList @("`"$profile`"", "`"$page`"") -PassThru
+              } else {
+                $browser = Start-Process -FilePath $app -ArgumentList 'native' -PassThru
+              }
               try {
                 $ready = [Diagnostics.Stopwatch]::StartNew()
                 do {
@@ -43,13 +65,16 @@ jobs:
                   }
                 } until (($hwnd -and $title -like '*Desknav UIA probe: ready*') -or $ready.Elapsed.TotalSeconds -gt 12 -or $browser.HasExited)
                 if (!$hwnd -or $title -notlike '*Desknav UIA probe: ready*') {
-                  throw "Edge app window was not ready: $mode #$trial (title: $title)."
+                  if (Test-Path "$profile.error") { Get-Content "$profile.error" }
+                  throw "Fixture window was not ready: $mode #$trial (title: $title)."
                 }
-                if ($mode -eq 'delayed') { Start-Sleep -Seconds 3 }
-                $json = & dotnet $dll $hwnd.ToInt64().ToString()
+                $query = if ($mode -eq 'forced') { 'none' } else { $mode }
+                $json = & dotnet $dll $hwnd.ToInt64().ToString() $query
                 if ($LASTEXITCODE -ne 0) { throw "Scanner failed: $mode #$trial." }
-                $samples = $json | ConvertFrom-Json
-                if ($samples.Count -ne 4 -or $samples[-1].Eligible -lt 6) {
+                $report = $json | ConvertFrom-Json
+                $samples = $report.Samples
+                $minimum = if ($fixture -eq 'native') { 1 } else { 6 }
+                if ($samples.Count -ne 4 -or $samples[-1].Eligible -lt $minimum) {
                   throw "No usable page in the final scan: $mode #$trial : $json"
                 }
                 Write-Output "::notice::$mode #${trial}: $json"
