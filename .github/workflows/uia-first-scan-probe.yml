@@ -26,8 +26,8 @@ jobs:
           Write-Output "::notice::Microsoft Edge $version"
           $dll = (Get-Item artifacts/bin/UiaFirstScan/release/UiaFirstScan.dll).FullName
           $uri = [Uri]::new((Get-Item eng/probes/UiaFirstScan/fixture.html).FullName).AbsoluteUri
-          foreach ($mode in 'default', 'forced') {
-            foreach ($trial in 1..3) {
+          foreach ($trial in 1..3) {
+            foreach ($mode in 'default', 'delayed', 'forced') {
               $profile = Join-Path $env:RUNNER_TEMP "desknav-uia-$mode-$trial"
               $args = @("--user-data-dir=`"$profile`"", "--app=$uri", "--no-first-run", "--disable-background-mode")
               if ($mode -eq 'forced') { $args += '--force-renderer-accessibility=complete' }
@@ -45,6 +45,7 @@ jobs:
                 if (!$hwnd -or $title -notlike '*Desknav UIA probe: ready*') {
                   throw "Edge app window was not ready: $mode #$trial (title: $title)."
                 }
+                if ($mode -eq 'delayed') { Start-Sleep -Seconds 3 }
                 $json = & dotnet $dll $hwnd.ToInt64().ToString()
                 if ($LASTEXITCODE -ne 0) { throw "Scanner failed: $mode #$trial." }
                 $samples = $json | ConvertFrom-Json

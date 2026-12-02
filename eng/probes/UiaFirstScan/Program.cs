@@ -50,8 +50,13 @@ static Sample Describe(UiAutomationCapture capture, double elapsedMs)
         .ToDictionary(group => group.Key, group => group.Count());
     var types = eligible.GroupBy(element => element.ControlType ?? "(unavailable)")
         .ToDictionary(group => group.Key, group => group.Count());
-    return new(capture.Elements.Length, eligible.Length, distinctOrigins, elapsedMs, exclusions, types);
+    var documents = capture.Elements.Where(element => element.ControlType == "ControlType.Document")
+        .Select(element => element.TreePath).ToArray();
+    var documentDescendants = capture.Elements.Count(element => documents.Any(path =>
+        element.TreePath.Length > path.Length && element.TreePath.AsSpan(0, path.Length).SequenceEqual(path.AsSpan())));
+    return new(capture.Elements.Length, eligible.Length, distinctOrigins, documents.Length, documentDescendants,
+        elapsedMs, exclusions, types);
 }
 
-internal sealed record Sample(int Elements, int Eligible, int DistinctOrigins, double DurationMs,
-    Dictionary<string, int> Exclusions, Dictionary<string, int> EligibleTypes);
+internal sealed record Sample(int Elements, int Eligible, int DistinctOrigins, int Documents,
+    int DocumentDescendants, double DurationMs, Dictionary<string, int> Exclusions, Dictionary<string, int> EligibleTypes);
