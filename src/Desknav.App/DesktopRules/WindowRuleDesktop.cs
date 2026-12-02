@@ -1,13 +1,12 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 using Desknav.ControlPlane;
 using Microsoft.Win32.SafeHandles;
 
 namespace Desknav.App.DesktopRules;
 
-internal class WindowRuleDesktop(KeyboardDesktop keyboard)
+internal partial class WindowRuleDesktop(KeyboardDesktop keyboard)
 {
     private const uint QueryLimitedInformation = 0x1000;
     private const uint CloseMessage = 0x0010;
@@ -21,7 +20,7 @@ internal class WindowRuleDesktop(KeyboardDesktop keyboard)
     internal virtual PhysicalRect? WindowMonitorBounds(nint handle) =>
         InPhysicalCoordinates(() => ReadBounds(MonitorFromWindow(handle, MonitorDefaultToNull)));
 
-    internal virtual KomorebiWindow? ReadWindow(nint handle)
+    internal virtual unsafe KomorebiWindow? ReadWindow(nint handle)
     {
         var threadId = GetWindowThreadProcessId(handle, out var processId);
         if (threadId == 0)
@@ -31,19 +30,25 @@ internal class WindowRuleDesktop(KeyboardDesktop keyboard)
         if (process.IsInvalid)
             return null;
 
-        var path = new StringBuilder(32768);
-        var length = (uint)path.Capacity;
-        if (!QueryFullProcessImageNameW(process, 0, path, ref length))
-            return null;
+        var path = new char[32768];
+        var length = (uint)path.Length;
+        fixed (char* buffer = path)
+        {
+            if (!QueryFullProcessImageNameW(process, 0, buffer, ref length))
+                return null;
+        }
 
-        var title = new StringBuilder(GetWindowTextLengthW(handle) + 2);
-        if (GetWindowTextW(handle, title, title.Capacity) == 0 ||
+        var title = new char[GetWindowTextLengthW(handle) + 2];
+        int titleLength;
+        fixed (char* buffer = title)
+            titleLength = GetWindowTextW(handle, buffer, title.Length);
+        if (titleLength == 0 ||
             GetWindowThreadProcessId(handle, out var currentProcessId) != threadId || currentProcessId != processId)
         {
             return null;
         }
 
-        return new KomorebiWindow(handle, Path.GetFileName(path.ToString()), title.ToString());
+        return new KomorebiWindow(handle, Path.GetFileName(new string(path, 0, (int)length)), new string(title, 0, titleLength));
     }
 
     internal virtual void PostClose(nint handle)
@@ -104,38 +109,38 @@ internal class WindowRuleDesktop(KeyboardDesktop keyboard)
         public uint Flags;
     }
 
-    [DllImport("user32.dll")]
-    private static extern nint SetThreadDpiAwarenessContext(nint context);
+    [LibraryImport("user32.dll")]
+    private static partial nint SetThreadDpiAwarenessContext(nint context);
 
-    [DllImport("user32.dll")]
-    private static extern nint MonitorFromPoint(Point point, uint flags);
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromPoint(Point point, uint flags);
 
-    [DllImport("user32.dll")]
-    private static extern nint MonitorFromWindow(nint handle, uint flags);
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromWindow(nint handle, uint flags);
 
-    [DllImport("user32.dll", ExactSpelling = true)]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    private static partial bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
 
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(nint handle, out uint processId);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint handle, out uint processId);
 
-    [DllImport("kernel32.dll")]
-    private static extern SafeProcessHandle OpenProcess(
+    [LibraryImport("kernel32.dll")]
+    private static partial SafeProcessHandle OpenProcess(
         uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool QueryFullProcessImageNameW(
-        SafeProcessHandle process, uint flags, StringBuilder path, ref uint size);
+    private static unsafe partial bool QueryFullProcessImageNameW(
+        SafeProcessHandle process, uint flags, char* path, ref uint size);
 
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern int GetWindowTextLengthW(nint handle);
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowTextLengthW(nint handle);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetWindowTextW(nint handle, StringBuilder title, int capacity);
+    [LibraryImport("user32.dll")]
+    private static unsafe partial int GetWindowTextW(nint handle, char* title, int capacity);
 
-    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool PostMessageW(nint handle, uint message, nint wParam, nint lParam);
+    private static partial bool PostMessageW(nint handle, uint message, nint wParam, nint lParam);
 }

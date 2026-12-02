@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text;
 
 using Desknav.ControlPlane;
 
@@ -13,7 +12,7 @@ namespace Desknav.App;
 /// Windows operations outside keyboard policy. Only the entry-context read runs
 /// on the hook thread; deferred output runs on the command actor or pointer worker.
 /// </summary>
-internal class KeyboardDesktop
+internal partial class KeyboardDesktop
 {
     // Scripted desktop tests override this. Production output must bypass capture.
     internal virtual bool AcceptSimulatedInput => false;
@@ -24,7 +23,7 @@ internal class KeyboardDesktop
         return new ForegroundWindow(window, ClassifyWindow(window));
     }
 
-    internal virtual DesktopApp ClassifyWindow(nint window)
+    internal virtual unsafe DesktopApp ClassifyWindow(nint window)
     {
         const uint QueryLimitedInformation = 0x1000;
         if (GetWindowThreadProcessId(window, out var id) == 0)
@@ -34,12 +33,15 @@ internal class KeyboardDesktop
         if (process.IsInvalid)
             return DesktopApp.Other;
 
-        var image = new StringBuilder(1024);
-        var size = (uint)image.Capacity;
-        if (!QueryFullProcessImageName(process, 0, image, ref size))
-            return DesktopApp.Other;
+        Span<char> image = stackalloc char[1024];
+        var size = (uint)image.Length;
+        fixed (char* path = image)
+        {
+            if (!QueryFullProcessImageNameW(process, 0, path, ref size))
+                return DesktopApp.Other;
+        }
 
-        return Path.GetFileName(image.ToString()).ToLowerInvariant() switch
+        return Path.GetFileName(new string(image[..(int)size])).ToLowerInvariant() switch
         {
             "windowsterminal.exe" => DesktopApp.Terminal,
             "msedge.exe" => DesktopApp.Edge,
@@ -137,9 +139,9 @@ internal class KeyboardDesktop
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not move the pointer to the selected hint.");
     }
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetCursorPos(int x, int y);
+    private static partial bool SetCursorPos(int x, int y);
 
     private static void SendMouse(Input[] inputs, string action)
     {
@@ -198,26 +200,26 @@ internal class KeyboardDesktop
 
     private static bool ModifierDown(int key) => GetAsyncKeyState(key) < 0;
 
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int key);
+    [LibraryImport("user32.dll")]
+    private static partial short GetAsyncKeyState(int key);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetForegroundWindow(nint window);
+    private static partial bool SetForegroundWindow(nint window);
 
-    [DllImport("user32.dll")]
-    private static extern nint GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
 
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
 
-    [DllImport("kernel32.dll")]
-    private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint id);
+    [LibraryImport("kernel32.dll")]
+    private static partial SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint id);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool QueryFullProcessImageName(SafeProcessHandle process, uint flags, StringBuilder path, ref uint size);
+    private static unsafe partial bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, char* path, ref uint size);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(uint count, Input[] inputs, int size);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    private static partial uint SendInput(uint count, Input[] inputs, int size);
 }
