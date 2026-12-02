@@ -65,20 +65,23 @@ jobs:
                   }
                 } until (($hwnd -and $title -like '*Desknav UIA probe: ready*') -or $ready.Elapsed.TotalSeconds -gt 12 -or $browser.HasExited)
                 if (!$hwnd -or $title -notlike '*Desknav UIA probe: ready*') {
-                  if (Test-Path "$profile.error") { Get-Content "$profile.error" }
-                  throw "Fixture window was not ready: $mode #$trial (title: $title)."
+                  $details = if (Test-Path "$profile.error") { (Get-Content "$profile.error" -TotalCount 1) }
+                  $exit = if ($browser.HasExited) { $browser.ExitCode } else { 'running' }
+                  throw "Fixture window was not ready: $mode #$trial (title: $title; exit: $exit). $details"
                 }
                 $query = if ($mode -eq 'forced') { 'none' } else { $mode }
-                $json = & dotnet $dll $hwnd.ToInt64().ToString() $query
-                if ($LASTEXITCODE -ne 0) { throw "Scanner failed: $mode #$trial." }
+                $json = & dotnet $dll $hwnd.ToInt64().ToString() $query 2>&1
+                if ($LASTEXITCODE -ne 0) { throw "Scanner failed: $mode #$trial. $($json | Select-Object -First 1)" }
                 $report = $json | ConvertFrom-Json
                 $samples = $report.Samples
-                $minimum = if ($fixture -eq 'native') { 1 } else { 6 }
                 if ($samples.Count -ne 4) {
                   throw "Expected four samples: $mode #$trial : $json"
                 }
                 # A missing page is an observation for this composition-only run.
                 Write-Output "::notice::$mode #${trial}: $json"
+              } catch {
+                Write-Output "::error::$($_.Exception.Message)"
+                throw
               } finally {
                 if (!$browser.HasExited) { $browser.Kill($true); $browser.WaitForExit() }
                 $browser.Dispose()
