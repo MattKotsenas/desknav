@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [composition]
+        fixture: [edge, webview, composition, native]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,10 +74,11 @@ jobs:
                 if ($LASTEXITCODE -ne 0) { throw "Scanner failed: $mode #$trial. $($json | Select-Object -First 1)" }
                 $report = $json | ConvertFrom-Json
                 $samples = $report.Samples
-                if ($samples.Count -ne 4) {
-                  throw "Expected four samples: $mode #$trial : $json"
+                $minimum = if ($fixture -eq 'native') { 1 } else { 6 }
+                if ($samples.Count -ne 4 -or ($fixture -ne 'composition' -and $samples[-1].Eligible -lt $minimum)) {
+                  throw "No usable final sample: $mode #$trial : $json"
                 }
-                # A missing page is an observation for this composition-only run.
+                # A missing page in the composition fixture is an observation.
                 Write-Output "::notice::$mode #${trial}: $json"
               } catch {
                 Write-Output "::error::$($_.Exception.Message)"
