@@ -47,7 +47,6 @@ internal static class DesknavRuntime
                     services.AddSingleton<KeyboardHintPublication>();
 
                     services.AddSingleton(dispatcher);
-                    services.AddSingleton<ITargetScanner, WindowsTargetScanner>();
                     services.AddSingleton<
                         ITargetDiscovery,
                         WindowsTargetDiscovery>();

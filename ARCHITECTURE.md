@@ -189,6 +189,12 @@ Automation discovery adapter maps each eligible bound outward to an integer
 `PhysicalRect`, assigns snapshot-local target identities, and fails the whole
 discovery when it cannot produce a complete target set.
 
+If the first hint scan finds a visible Chromium renderer child window but no
+UIA document, discovery scans the same window once more within the original
+operation budget. It uses the second capture only if it finds a document.
+Labels are allocated after discovery returns; TargetDump still takes one raw
+capture.
+
 Controls in a minimized captured window are not eligible, even when their
 provider reports them as on screen. Bounds must intersect a physical display.
 A scan fails instead of returning a partial capture when its Control View
