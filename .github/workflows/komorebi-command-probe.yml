@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1]
-        framing: [eof, newline]
-        case: [query]
+        trial: [1, 2]
+        framing: [blocking-newline]
+        case: [query, mixed-focus]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -59,27 +59,4 @@ jobs:
         if: always()
         with:
           name: komorebi-command-probe-${{ matrix.case }}-${{ matrix.framing }}-${{ matrix.trial }}
-          path: artifacts/komorebi-command-probe/
-  wire:
-    strategy:
-      fail-fast: false
-      matrix:
-        trial: [1, 2, 3]
-    runs-on: windows-latest
-    timeout-minutes: 5
-    env:
-      PROBE_CASE: wire
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Measure data and half-close at the peer
-        run: dotnet run --configuration Release --project eng/probes/KomorebiCommands
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: komorebi-wire-probe-${{ matrix.trial }}
           path: artifacts/komorebi-command-probe/

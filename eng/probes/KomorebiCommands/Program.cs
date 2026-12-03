@@ -15,7 +15,9 @@ internal static class Program
     private static readonly UnixDomainSocketEndPoint Endpoint = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "komorebi", "komorebi.sock"));
     private static readonly string Investigation = Environment.GetEnvironmentVariable("PROBE_CASE") ?? "baseline";
-    private static readonly bool EndWithNewline = Environment.GetEnvironmentVariable("PROBE_FRAMING") == "newline";
+    private static readonly string Framing = Environment.GetEnvironmentVariable("PROBE_FRAMING") ?? "eof";
+    private static readonly bool EndWithNewline = Framing is "newline" or "blocking-newline";
+    private static readonly bool BlockingSocket = Framing == "blocking-newline";
     private static readonly TimeSpan ObservationTimeout = TimeSpan.FromSeconds(3);
     private static readonly string Artifacts = Path.Combine("artifacts", "komorebi-command-probe");
 
@@ -71,7 +73,8 @@ internal static class Program
         var samples = new List<Sample>();
         var checks = new Dictionary<string, string>
         {
-            ["Framing"] = EndWithNewline ? "JSON + LF + half-close" : "JSON + half-close",
+            ["Framing"] = BlockingSocket ? "blocking JSON + LF + half-close" :
+                EndWithNewline ? "async JSON + LF + half-close" : "async JSON + half-close",
         };
         try
         {
@@ -279,7 +282,16 @@ internal static class Program
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        await socket.ConnectAsync(Endpoint, deadline.Token);
+        if (BlockingSocket)
+        {
+            socket.SendTimeout = 2000;
+            socket.ReceiveTimeout = 2000;
+            socket.Connect(Endpoint);
+        }
+        else
+        {
+            await socket.ConnectAsync(Endpoint, deadline.Token);
+        }
         trace?.Invoke("connect");
         var json = content is null
             ? JsonSerializer.Serialize(new { type })
@@ -287,7 +299,9 @@ internal static class Program
         var message = Encoding.UTF8.GetBytes((newline ?? EndWithNewline) ? json + "\n" : json);
         for (var sent = 0; sent < message.Length;)
         {
-            var count = await socket.SendAsync(message.AsMemory(sent), SocketFlags.None, deadline.Token);
+            var count = BlockingSocket
+                ? socket.Send(message.AsSpan(sent), SocketFlags.None)
+                : await socket.SendAsync(message.AsMemory(sent), SocketFlags.None, deadline.Token);
             Require(count != 0, "Socket closed while sending a command.");
             sent += count;
         }
@@ -303,8 +317,11 @@ internal static class Program
         }
         if (!query)
         {
-            Require(await socket.ReceiveAsync(new byte[1].AsMemory(), SocketFlags.None, deadline.Token) == 0,
-                $"Unexpected reply to {type}.");
+            var single = new byte[1];
+            var count = BlockingSocket
+                ? socket.Receive(single)
+                : await socket.ReceiveAsync(single.AsMemory(), SocketFlags.None, deadline.Token);
+            Require(count == 0, $"Unexpected reply to {type}.");
             return string.Empty;
         }
 
@@ -313,7 +330,9 @@ internal static class Program
         using var response = new MemoryStream();
         var buffer = new byte[4096];
         int received;
-        while ((received = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, deadline.Token)) != 0)
+        while ((received = BlockingSocket
+            ? socket.Receive(buffer)
+            : await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, deadline.Token)) != 0)
         {
             if (response.Length == 0)
                 trace?.Invoke($"first data {received} bytes");
