@@ -44,32 +44,12 @@ internal static partial class Program
         if (Process.GetProcessesByName("komorebi").Length != 0)
             throw new InvalidOperationException("The probe requires an isolated desktop.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-        using var wm = Process.Start(new ProcessStartInfo(Environment.GetEnvironmentVariable("DESKNAV_SMOKE_KOMOREBI_EXE")!)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            ArgumentList = { "--clean-state" },
-        }) ?? throw new InvalidOperationException("Could not start Komorebi.");
-
         var token = timeout.Token;
         var client = new KomorebiClient(TimeProvider.System);
+        using var wm = StartManager();
         try
         {
-            _ = AllowSetForegroundWindow(wm.Id);
-            while (true)
-            {
-                try
-                {
-                    Expect(KomorebiState.Parse(await client.RunAsync(token, "state")).MonitorBounds.Count > 0,
-                        "No monitor state from live Komorebi.");
-                    break;
-                }
-                catch (InvalidOperationException) when (!wm.HasExited && !token.IsCancellationRequested)
-                {
-                    await Task.Delay(100, token);
-                }
-            }
-
+            await WaitForState(client, wm, token);
             foreach (var window in new[] { first, second })
             {
                 _ = SetForegroundWindow(window);
@@ -96,10 +76,65 @@ internal static partial class Program
         }
         finally
         {
-            if (!wm.HasExited)
+            await StopManager(wm);
+        }
+
+        try
+        {
+            await client.RunAsync(token, "focus", "left");
+            throw new Exception("An action succeeded with Komorebi stopped.");
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is System.Net.Sockets.SocketException)
+        {
+            Console.WriteLine("::notice::Production client reported the unavailable endpoint while Komorebi was stopped.");
+        }
+
+        using var restarted = StartManager();
+        try
+        {
+            await WaitForState(client, restarted, token);
+            Console.WriteLine("::notice::The same production client read live state after a real Komorebi restart.");
+        }
+        finally
+        {
+            await StopManager(restarted);
+        }
+    }
+
+    private static Process StartManager()
+    {
+        var manager = Process.Start(new ProcessStartInfo(Environment.GetEnvironmentVariable("DESKNAV_SMOKE_KOMOREBI_EXE")!)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            ArgumentList = { "--clean-state" },
+        }) ?? throw new InvalidOperationException("Could not start Komorebi.");
+        _ = AllowSetForegroundWindow(manager.Id);
+        return manager;
+    }
+
+    private static async Task StopManager(Process manager)
+    {
+        if (!manager.HasExited)
+        {
+            manager.Kill();
+            await manager.WaitForExitAsync();
+        }
+    }
+
+    private static async Task WaitForState(KomorebiClient client, Process manager, CancellationToken token)
+    {
+        while (true)
+        {
+            try
             {
-                wm.Kill();
-                await wm.WaitForExitAsync();
+                Expect(KomorebiState.Parse(await client.RunAsync(token, "state")).MonitorBounds.Count > 0,
+                    "No monitor state from live Komorebi.");
+                return;
+            }
+            catch (InvalidOperationException) when (!manager.HasExited && !token.IsCancellationRequested)
+            {
+                await Task.Delay(100, token);
             }
         }
     }
