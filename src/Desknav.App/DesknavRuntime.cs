@@ -9,7 +9,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 using Desknav.App.DesktopRules;
+using Desknav.App.Diagnostics;
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 using Desknav.UI;
 using Desknav.UI.Wpf;
 using Desknav.UIAutomation;
@@ -25,8 +27,9 @@ internal static class DesknavRuntime
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(dispatcher);
 
+        var tracing = args.Contains("--trace", StringComparer.Ordinal);
         return Host
-            .CreateDefaultBuilder(args)
+            .CreateDefaultBuilder(args.Where(arg => arg != "--trace").ToArray())
             .UseConsoleLifetime()
             .ConfigureServices(
                 services =>
@@ -34,6 +37,8 @@ internal static class DesknavRuntime
 #pragma warning disable RS0030 // Bind the production clock at the composition root.
                     services.AddSingleton(TimeProvider.System);
 #pragma warning restore RS0030
+                    if (tracing)
+                        services.AddSingleton(_ => new TraceCapture());
                     services.AddSingleton<KeyboardDesktop>();
                     services.AddSingleton<TeamsCallSurface>();
                     services.AddSingleton<KomorebiClient>();
@@ -67,6 +72,20 @@ internal static class DesknavRuntime
                                 }
                                 """,
                                 HoconAddMode.Prepend);
+                            if (tracing)
+                            {
+                                builder.AddHocon(
+                                    $$"""
+                                    desknav-trace-mailbox {
+                                      mailbox-type = "{{typeof(TraceMailbox).AssemblyQualifiedName}}"
+                                    }
+                                    akka.actor.deployment {
+                                      "/runtime" { mailbox = desknav-trace-mailbox }
+                                      "/runtime/**" { mailbox = desknav-trace-mailbox }
+                                    }
+                                    """,
+                                    HoconAddMode.Prepend);
+                            }
                             builder.WithActors(
                                 (system, registry, resolver) =>
                                 {

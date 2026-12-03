@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Drawing;
 
 using Desknav.App.DesktopRules;
+using Desknav.App.Diagnostics;
+using Desknav.ControlPlane.Diagnostics;
 using Desknav.ControlPlane;
 using System.Threading.Channels;
 using System.Windows.Threading;
@@ -287,13 +289,31 @@ public sealed partial class DesktopOverlayTests
     }
 
     [DesktopFact]
-    public async Task RealHookSelectsAnOnScreenHintAndMovesWithoutClicking()
+    public Task RealHookSelectsAnOnScreenHintAndMovesWithoutClicking() => ExerciseHintRoundAsync(false);
+
+    [DesktopFact]
+    public Task RealHookExportsHintStagesAndKeyEvents() => ExerciseHintRoundAsync(true);
+
+    private async Task ExerciseHintRoundAsync(bool trace)
     {
         Assert.True(Environment.UserInteractive, "Run desktop smoke in a logged-in Windows session.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(40));
         var token = timeout.Token;
         using var fixture = Start("Desknav.UIAutomation.Fixture", reportKeys: true);
+        await using var receiver = trace ? new DesktopTraceReceiver() : null;
+        var spans = new ConcurrentQueue<Activity>();
+        using var listener = trace
+            ? new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == DesknavTrace.SourceName,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = spans.Enqueue,
+            }
+            : null;
+        if (listener is not null)
+            ActivitySource.AddActivityListener(listener);
+
         var pointStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releasePoint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var desktop = new RecordingKeyboardDesktop
@@ -326,78 +346,106 @@ public sealed partial class DesktopOverlayTests
             var fixtureBounds = await ReadDesktopAsync(
                 () => System.Windows.Automation.AutomationElement.FromHandle(window).Current.BoundingRectangle,
                 token);
-            using var host = DesknavRuntime
-                .CreateHostBuilder([], dispatcher)
-                .ConfigureServices((_, services) => services.AddSingleton<KeyboardDesktop>(desktop))
+            var host = DesknavRuntime
+                .CreateHostBuilder(trace ? ["--trace"] : [], dispatcher)
+                .ConfigureServices((_, services) =>
+                {
+                    services.AddSingleton<KeyboardDesktop>(desktop);
+                    if (receiver is not null)
+                        services.AddSingleton(_ => new TraceCapture(receiver.Configure));
+                })
                 .Build();
-            await host.StartAsync(token);
-            try
+            using (host)
             {
-                await host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single().Ready.WaitAsync(token);
-                var publication = host.Services.GetRequiredService<KeyboardHintPublication>();
-                var labelsBeforeOpening = await ReadDesktopAsync(
-                    () => VisibleText(Environment.ProcessId, fixtureBounds), token);
-                Assert.Empty(labelsBeforeOpening);
-                Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcF);
-                await ObserveAsync(
-                    () =>
-                    {
-                        if (host.Services.GetRequiredService<RuntimeOutcome>().Failure is { } failure)
-                            throw new InvalidOperationException("Desknav failed before confirming the hint map.", failure);
-                        return publication.Read() is not null;
-                    },
-                    "No confirmed target map was published.",
-                    token);
-                var map = Assert.IsType<TargetMap>(publication.Read());
-                var label = map.Targets.First();
-                var shown = await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token);
-                Assert.Contains(label.Label.Value, shown);
-                Assert.Equal(window, GetForegroundWindow());
-                Capture(fixtureBounds, "labels");
+                await host.StartAsync(token);
+                try
+                {
+                    await host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single().Ready.WaitAsync(token);
+                    var publication = host.Services.GetRequiredService<KeyboardHintPublication>();
+                    var labelsBeforeOpening = await ReadDesktopAsync(
+                        () => VisibleText(Environment.ProcessId, fixtureBounds), token);
+                    Assert.Empty(labelsBeforeOpening);
+                    Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcF);
+                    await ObserveAsync(
+                        () =>
+                        {
+                            if (host.Services.GetRequiredService<RuntimeOutcome>().Failure is { } failure)
+                                throw new InvalidOperationException("Desknav failed before confirming the hint map.", failure);
+                            return publication.Read() is not null;
+                        },
+                        "No confirmed target map was published.",
+                        token);
+                    var map = Assert.IsType<TargetMap>(publication.Read());
+                    var label = map.Targets.First();
+                    var shown = await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token);
+                    Assert.Contains(label.Label.Value, shown);
+                    Assert.Equal(window, GetForegroundWindow());
+                    Capture(fixtureBounds, "labels");
 
-                var bounds = label.Target.Bounds;
-                var destination = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-                var start = new Point((int)fixtureBounds.Left + 1, (int)fixtureBounds.Top + 1);
-                Assert.NotEqual(destination, start);
-                System.Windows.Forms.Cursor.Position = start;
-                Assert.Equal(start, System.Windows.Forms.Cursor.Position);
+                    var bounds = label.Target.Bounds;
+                    var destination = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+                    var start = new Point((int)fixtureBounds.Left + 1, (int)fixtureBounds.Top + 1);
+                    Assert.NotEqual(destination, start);
+                    System.Windows.Forms.Cursor.Position = start;
+                    Assert.Equal(start, System.Windows.Forms.Cursor.Position);
 
-                Tap(window, label.Label.Value.Select(c => Enum.Parse<KeyCode>($"Vc{char.ToUpperInvariant(c)}")).ToArray());
-                await pointStarted.Task.WaitAsync(token);
-                Assert.Equal(start, System.Windows.Forms.Cursor.Position);
-                Assert.Contains(label.Label.Value,
-                    await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token));
-                releasePoint.SetResult();
+                    Tap(window, label.Label.Value.Select(c => Enum.Parse<KeyCode>($"Vc{char.ToUpperInvariant(c)}")).ToArray());
+                    await pointStarted.Task.WaitAsync(token);
+                    Assert.Equal(start, System.Windows.Forms.Cursor.Position);
+                    Assert.Contains(label.Label.Value,
+                        await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token));
+                    releasePoint.SetResult();
 
-                await ObserveAsync(
-                    () => System.Windows.Forms.Cursor.Position == destination
-                        && VisibleText(Environment.ProcessId, fixtureBounds).Count == 0,
-                    "Selection did not move the pointer to the target and hide the overlay.",
-                    token);
-                Assert.Equal(window, GetForegroundWindow());
-                Tap(window, KeyCode.VcX);
-                // The fixture also reports mouse buttons, so a click or leaked
-                // shortcut event would arrive before this typing sentinel.
-                Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
-                Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+                    await ObserveAsync(
+                        () => System.Windows.Forms.Cursor.Position == destination
+                            && VisibleText(Environment.ProcessId, fixtureBounds).Count == 0,
+                        "Selection did not move the pointer to the target and hide the overlay.",
+                        token);
+                    Assert.Equal(window, GetForegroundWindow());
+                    Tap(window, KeyCode.VcX);
+                    // The fixture also reports mouse buttons, so a click or leaked
+                    // shortcut event would arrive before this typing sentinel.
+                    Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
+                    Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
 
-                Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcF);
-                await ObserveAsync(
-                    () => VisibleText(Environment.ProcessId, fixtureBounds).Count > 0,
-                    "The next hint round did not show labels.",
-                    token);
-                Tap(window, KeyCode.VcEscape, KeyCode.VcX);
-                Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
-                Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
-                await ObserveAsync(
-                    () => VisibleText(Environment.ProcessId, fixtureBounds).Count == 0,
-                    "On-screen target labels remained after Escape.",
-                    token);
+                    Tap(window, KeyCode.VcCapsLock, KeyCode.VcSpace, KeyCode.VcF);
+                    await ObserveAsync(
+                        () => VisibleText(Environment.ProcessId, fixtureBounds).Count > 0,
+                        "The next hint round did not show labels.",
+                        token);
+                    Tap(window, KeyCode.VcEscape, KeyCode.VcX);
+                    Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));
+                    Assert.Equal("up:X", await fixture.StandardOutput.ReadLineAsync(token));
+                    await ObserveAsync(
+                        () => VisibleText(Environment.ProcessId, fixtureBounds).Count == 0,
+                        "On-screen target labels remained after Escape.",
+                        token);
+                }
+                finally
+                {
+                    releasePoint.TrySetResult();
+                    await host.StopAsync();
+                }
             }
-            finally
+
+            if (receiver is not null)
             {
-                releasePoint.TrySetResult();
-                await host.StopAsync();
+                var point = Assert.Single(spans, span => span.OperationName == "desknav.hints.point");
+                var selected = spans.Where(span => span.TraceId == point.TraceId).ToArray();
+                var activation = Assert.Single(selected, span => span.OperationName == "desknav.activation");
+                var round = Assert.Single(selected, span => span.OperationName == "desknav.hints.round");
+                Assert.Equal(default, activation.ParentSpanId);
+                Assert.Equal(activation.SpanId, round.ParentSpanId);
+                Assert.Equal(round.SpanId, point.ParentSpanId);
+                Assert.Contains(selected, span => span.OperationName == "desknav.hints.discover"
+                    && span.ParentSpanId == round.SpanId
+                    && span.GetTagItem("desknav.queue.wait_ms") is double wait && wait >= 0);
+                Assert.Contains(selected, span => span.OperationName == "desknav.hints.overlay.prepare");
+                Assert.Contains(selected, span => span.OperationName == "desknav.hints.overlay.apply");
+                Assert.Contains(spans, span => span.OperationName == "desknav.activation"
+                    && span.TraceId != point.TraceId
+                    && (string?)span.GetTagItem("desknav.outcome") == "canceled");
+                await receiver.AssertReceivedAsync(token);
             }
         }
         finally

@@ -2,11 +2,12 @@ using Akka.Actor;
 using Akka.Event;
 
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 
 namespace Desknav.App.DesktopRules;
 
 /// <summary>Runs one attempt per Teams action without delaying keyboard output.</summary>
-internal sealed class TeamsCallActor : ReceiveActor
+internal sealed class TeamsCallActor : TraceableActor
 {
     private static readonly TimeSpan RetryWindow = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(250);

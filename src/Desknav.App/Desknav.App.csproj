@@ -12,6 +12,7 @@
     <PackageReference Include="Akka.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Api" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="SharpHook" />
   </ItemGroup>
 

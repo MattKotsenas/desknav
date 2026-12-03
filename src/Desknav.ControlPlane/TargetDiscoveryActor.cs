@@ -3,6 +3,8 @@ using System.Collections.Immutable;
 using Akka.Actor;
 using Akka.Event;
 
+using Desknav.ControlPlane.Diagnostics;
+
 namespace Desknav.ControlPlane;
 
 /// <summary>
@@ -10,7 +12,7 @@ namespace Desknav.ControlPlane;
 /// Automation boundary. Reports successful and expected-failure outcomes
 /// to its parent.
 /// </summary>
-public sealed class TargetDiscoveryActor : ReceiveActor
+public sealed class TargetDiscoveryActor : TraceableActor
 {
     internal const int MaximumConcurrentOperations = 2;
 
@@ -23,6 +25,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         DiscoveryOperation> _operations = [];
     private readonly HashSet<Task> _releases = [];
     private TargetDiscoveryRequestId? _pendingRequestId;
+    private DesknavTrace.DeliveryTrace? _pendingDelivery;
     private bool _isTerminating;
     private bool _isUnavailable;
 
@@ -101,6 +104,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
             }
 
             _pendingRequestId = discover.RequestId;
+            _pendingDelivery = DesknavTrace.CurrentDelivery;
             return;
         }
 
@@ -120,7 +124,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
                 requestId,
                 cancellation.Token));
         var operation =
-            new DiscoveryOperation(cancellation, timeout, execution);
+            new DiscoveryOperation(cancellation, timeout, execution) { TraceParent = DesknavTrace.Parent };
         _operations.Add(requestId, operation);
         execution.PipeTo(
             Self,
@@ -134,6 +138,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         if (_pendingRequestId == cancel.RequestId)
         {
             _pendingRequestId = null;
+            _pendingDelivery = null;
             return;
         }
 
@@ -229,6 +234,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
             return;
         }
 
+        RecordTimeout(operation, "scan");
         BecomeUnavailable(
             timedOut.RequestId,
             "Target discovery request {0} exceeded its operation timeout.");
@@ -247,6 +253,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         }
 
         operation.CancellationExpired = true;
+        RecordTimeout(operation, "cancellation");
         if (_operations.Count >= MaximumConcurrentOperations
             && _operations.Values.All(
                 current => current.CancellationExpired))
@@ -257,6 +264,14 @@ public sealed class TargetDiscoveryActor : ReceiveActor
                 + " its cancellation budget; request {0} exhausted the"
                 + " remaining budget.");
         }
+    }
+
+    private static void RecordTimeout(DiscoveryOperation operation, string phase)
+    {
+        using var span = DesknavTrace.Start("desknav.hints.discovery.timeout", operation.TraceParent);
+        span?.SetTag("desknav.phase", phase);
+        span?.SetTag("desknav.outcome", "timed_out");
+        span?.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
     }
 
     private void BecomeUnavailable(
@@ -289,6 +304,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
                     pendingRequestId,
                     new TargetDiscoveryResult.Failed()));
             _pendingRequestId = null;
+            _pendingDelivery = null;
         }
     }
 
@@ -346,7 +362,16 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         }
 
         _pendingRequestId = null;
-        StartDiscovery(requestId);
+        var previous = DesknavTrace.SetDelivery(_pendingDelivery);
+        _pendingDelivery = null;
+        try
+        {
+            StartDiscovery(requestId);
+        }
+        finally
+        {
+            DesknavTrace.SetDelivery(previous);
+        }
     }
 
     private void ReleaseOperation(
@@ -424,13 +449,26 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         TargetDiscoveryRequestId requestId,
         CancellationToken cancellationToken)
     {
-        var result = await _discovery
-            .DiscoverAsync(cancellationToken)
-            .ConfigureAwait(false);
-        return new DiscoveryFinished(
-            requestId,
-            cancellationToken.IsCancellationRequested,
-            result);
+        using var span = DesknavTrace.Start("desknav.hints.discover");
+        try
+        {
+            var result = await _discovery.DiscoverAsync(cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                span?.SetTag("desknav.outcome", "canceled");
+            else if (result is TargetDiscoveryResult.Failed)
+                span?.SetTag("desknav.outcome", "unavailable");
+            return new DiscoveryFinished(requestId, cancellationToken.IsCancellationRequested, result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            span?.SetTag("desknav.outcome", "canceled");
+            throw;
+        }
+        catch (Exception error)
+        {
+            DesknavTrace.Fail(span, error);
+            throw;
+        }
     }
 
     /// <summary>
@@ -500,6 +538,8 @@ public sealed class TargetDiscoveryActor : ReceiveActor
             _timeout = timeout;
             Execution = execution;
         }
+
+        public System.Diagnostics.ActivityContext TraceParent { get; init; }
 
         public bool CancellationRequested { get; private set; }
 

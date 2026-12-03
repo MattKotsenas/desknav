@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.ComponentModel;
 using System.Threading.Channels;
 
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 
 using Microsoft.Extensions.Logging;
 
@@ -19,7 +21,7 @@ internal sealed class PointerOutput(
         [PointerControl.WheelUp, PointerControl.WheelDown, PointerControl.WheelLeft, PointerControl.WheelRight];
     private static readonly TimeSpan MotionInterval = TimeSpan.FromMilliseconds(8);
     private static readonly TimeSpan WheelInterval = TimeSpan.FromMilliseconds(50);
-    private readonly Channel<KeyboardCommand?> _wake = Channel.CreateUnbounded<KeyboardCommand?>(
+    private readonly Channel<Gesture> _wake = Channel.CreateUnbounded<Gesture>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
 
     private PointerState _state = new(PointerControl.None, null);
@@ -29,7 +31,10 @@ internal sealed class PointerOutput(
     internal void Publish(PointerControl held, KeyboardCommand? gesture)
     {
         if (gesture is not null)
-            _wake.Writer.TryWrite(gesture);
+        {
+            var parent = DesknavTrace.Parent;
+            _wake.Writer.TryWrite(new Gesture(gesture, parent, parent == default ? 0 : clock.GetTimestamp()));
+        }
 
         held &= Continuous | PointerControl.Slow | PointerControl.Fine;
         var previous = _state;
@@ -40,7 +45,7 @@ internal sealed class PointerOutput(
             ? previous.Movement ?? new Movement(clock.GetTimestamp())
             : null;
         Volatile.Write(ref _state, new PointerState(held, movement));
-        _wake.Writer.TryWrite(null);
+        _wake.Writer.TryWrite(default);
     }
 
     internal async Task RunAsync(CancellationToken stoppingToken)
@@ -54,11 +59,16 @@ internal sealed class PointerOutput(
             var state = Volatile.Read(ref _state);
             while (!stoppingToken.IsCancellationRequested && _wake.Reader.TryRead(out var gesture))
             {
-                switch (gesture)
+                switch (gesture.Command)
                 {
                     case KeyboardCommand.PointAtHint point:
-                        TrySend(() => desktop.PointAt(point.Point));
-                        dismissHint(point.RequestId);
+                        using (var span = DesknavTrace.Start("desknav.hints.point",
+                            gesture.Parent, gesture.Parent == default ? null : clock.GetElapsedTime(gesture.EnqueuedAt)))
+                        {
+                            if (!TrySend(() => desktop.PointAt(point.Point)))
+                                span?.SetTag("desknav.outcome", "rejected");
+                            dismissHint(point.RequestId);
+                        }
                         break;
                     case KeyboardCommand.Click click:
                         TrySend(() => desktop.ClickPointer(click.Right));
@@ -137,6 +147,8 @@ internal sealed class PointerOutput(
 
     private static int Offset(PointerControl held, PointerControl positive, PointerControl negative, int step) =>
         ((held & positive) != 0 ? step : 0) - ((held & negative) != 0 ? step : 0);
+
+    private readonly record struct Gesture(KeyboardCommand? Command, ActivityContext Parent, long EnqueuedAt);
 
     private sealed record PointerState(PointerControl Held, Movement? Movement);
     private sealed class Movement(long since)

@@ -4,7 +4,9 @@ using Akka.Event;
 using Microsoft.Extensions.Hosting;
 
 using Desknav.App.DesktopRules;
+using Desknav.App.Diagnostics;
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 using Desknav.UI;
 
 namespace Desknav.App;
@@ -13,13 +15,14 @@ namespace Desknav.App;
 /// Owns the critical local actor graph and translates unrecoverable component
 /// loss into host shutdown.
 /// </summary>
-internal sealed class RuntimeGuardian : ReceiveActor
+internal sealed class RuntimeGuardian : TraceableActor
 {
     private static readonly TimeSpan TargetDiscoveryTimeout =
         TimeSpan.FromSeconds(5);
 
     private readonly IHostApplicationLifetime _applicationLifetime;
     private readonly RuntimeOutcome _outcome;
+    private readonly TraceCapture? _trace;
     private readonly ILoggingAdapter _log = Context.GetLogger();
 
     public RuntimeGuardian(
@@ -34,10 +37,12 @@ internal sealed class RuntimeGuardian : ReceiveActor
         LocalDesktopActions localActions,
         KomorebiClient komorebiClient,
         SweepFocusGate sweepFocusGate,
-        TimeProvider time)
+        TimeProvider time,
+        TraceCapture? trace = null)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
+        _trace = trace;
 
         var overlay = Context.ActorOf(
             OverlayActor.CreateProps(overlayRenderer),
@@ -49,7 +54,7 @@ internal sealed class RuntimeGuardian : ReceiveActor
         Context.Watch(overlay);
         Context.Watch(coordinator);
 
-        Receive<RuntimeFailure>(failure => StopApplication(failure.Cause));
+        Receive<RuntimeFailure>(failure => StopApplication(failure.Cause, Sender.Path.Name));
         Receive<Terminated>(Handle);
         var stopping = applicationLifetime.ApplicationStopping;
         var commands = Context.ActorOf(
@@ -77,17 +82,20 @@ internal sealed class RuntimeGuardian : ReceiveActor
         new OneForOneStrategy(
             exception =>
             {
-                StopApplication(exception);
+                StopApplication(exception, Sender.Path.Name);
                 return Directive.Stop;
             });
 
     private void Handle(Terminated terminated)
         => StopApplication(
             new InvalidOperationException(
-                $"{terminated.ActorRef.Path.Name} stopped unexpectedly."));
+                $"{terminated.ActorRef.Path.Name} stopped unexpectedly."),
+            terminated.ActorRef.Path.Name);
 
-    private void StopApplication(Exception cause)
+    private void StopApplication(Exception cause, string stoppedActor)
     {
+        if (_outcome.Failure is null)
+            _trace?.RecordFailure(stoppedActor, "stop_host", cause);
         _outcome.RecordFailure(cause);
         _log.Error(cause, "A critical Desknav component failed.");
         _applicationLifetime.StopApplication();
