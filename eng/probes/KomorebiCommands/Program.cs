@@ -14,6 +14,7 @@ internal static class Program
     private static readonly KomorebiClient Cli = new();
     private static readonly UnixDomainSocketEndPoint Endpoint = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "komorebi", "komorebi.sock"));
+    private static readonly string Investigation = Environment.GetEnvironmentVariable("PROBE_CASE") ?? "baseline";
     private static readonly bool EndWithNewline = Environment.GetEnvironmentVariable("PROBE_FRAMING") == "newline";
     private static readonly TimeSpan ObservationTimeout = TimeSpan.FromSeconds(3);
     private static readonly string Artifacts = Path.Combine("artifacts", "komorebi-command-probe");
@@ -87,14 +88,25 @@ internal static class Program
                     }
                     checks["Alternating query pairs"] = "240/240 direct and CLI replies contained JSON";
                     var random = new Random(int.Parse(Environment.GetEnvironmentVariable("PROBE_SEED") ?? "101"));
+                    if (Investigation == "query")
+                    {
+                        await VerifyIncompleteFrameControlAsync();
+                        await StressQueriesAsync(notifications);
+                        checks["Query stress"] = "2000/2000 direct queries returned valid state objects";
+                    }
+
                     foreach (var verb in new[] { "focus", "move" })
                     {
                         // Balance transport and direction; pair adjacent observations of each transport.
-                        var blocks = verb == "focus" ? 120 : 40;
+                        var blocks = Investigation == "mixed-focus" ? (verb == "focus" ? 260 : 0) : 40;
                         for (var block = -3; block < blocks; block++)
                         {
-                            // Don't let a fire-and-forget command contaminate the paced comparison.
-                            var transports = new[] { Transport.Cli, Transport.WaitForEof };
+                            if (blocks == 0)
+                                break;
+                            // Use the original mixed harness only as a reproduction control.
+                            var transports = Investigation == "mixed-focus"
+                                ? Enum.GetValues<Transport>()
+                                : new[] { Transport.Cli, Transport.WaitForEof };
                             random.Shuffle(transports.AsSpan());
                             foreach (var transport in transports)
                             {
@@ -110,6 +122,7 @@ internal static class Program
                                         ? GetForegroundWindow() == other
                                         : priorX > otherX ? X(foreground) < X(other) : X(foreground) > X(other);
                                     var notificationStart = notifications.Count;
+                                    var sentAfter = DateTimeOffset.UtcNow;
                                     try
                                     {
                                         var sample = await ObserveAsync(verb, transport, direction, Changed);
@@ -119,6 +132,7 @@ internal static class Program
                                     catch (TimeoutException ex)
                                     {
                                         Console.WriteLine($"::warning::{ex.Message} Block {block}, sample {index}; source 0x{foreground:X}, destination 0x{other:X}, actual foreground 0x{GetForegroundWindow():X}; initial tile X {priorX}/{otherX}, actual {X(foreground)}/{X(other)}.");
+                                        Console.WriteLine($"::notice::Focus observation started {sentAfter:O}; timed out {DateTimeOffset.UtcNow:O}.");
                                         await ReportMissAsync(notifications, notificationStart, other);
                                         throw;
                                     }
@@ -257,26 +271,33 @@ internal static class Program
     }
 
     private static async Task<string> ExchangeAsync(
-        string type, string? content = null, bool waitForEof = true, bool query = false)
+        string type, string? content = null, bool waitForEof = true, bool query = false,
+        bool? newline = null, bool halfClose = true, Action<string>? trace = null)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await socket.ConnectAsync(Endpoint, deadline.Token);
+        trace?.Invoke("connect");
         var json = content is null
             ? JsonSerializer.Serialize(new { type })
             : JsonSerializer.Serialize(new { type, content });
-        var message = Encoding.UTF8.GetBytes(EndWithNewline ? json + "\n" : json);
+        var message = Encoding.UTF8.GetBytes((newline ?? EndWithNewline) ? json + "\n" : json);
         for (var sent = 0; sent < message.Length;)
         {
             var count = await socket.SendAsync(message.AsMemory(sent), SocketFlags.None, deadline.Token);
             Require(count != 0, "Socket closed while sending a command.");
             sent += count;
         }
+        trace?.Invoke($"sent {message.Length} bytes");
         if (!waitForEof)
             return string.Empty;
 
         // Match upstream query framing without treating EOF as application acknowledgement.
-        socket.Shutdown(SocketShutdown.Send);
+        if (halfClose)
+        {
+            socket.Shutdown(SocketShutdown.Send);
+            trace?.Invoke("shutdown send");
+        }
         if (!query)
         {
             Require(await socket.ReceiveAsync(new byte[1].AsMemory(), SocketFlags.None, deadline.Token) == 0,
@@ -290,8 +311,52 @@ internal static class Program
         var buffer = new byte[4096];
         int received;
         while ((received = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, deadline.Token)) != 0)
+        {
+            if (response.Length == 0)
+                trace?.Invoke($"first data {received} bytes");
             response.Write(buffer, 0, received);
+        }
+        trace?.Invoke($"EOF after {response.Length} bytes");
         return Encoding.UTF8.GetString(response.GetBuffer(), 0, checked((int)response.Length));
+    }
+
+    private static async Task VerifyIncompleteFrameControlAsync()
+    {
+        // With no LF or half-close, the server's line reader must not dispatch State.
+        var unanswered = await ExchangeAsync("State", query: true, newline: false, halfClose: false,
+            trace: stage => Console.WriteLine($"::notice::Control no delimiter {DateTimeOffset.UtcNow:O} {stage}"));
+        Require(unanswered.Length == 0, "The unframed control unexpectedly produced a reply.");
+
+        // LF alone should dispatch the request; its trailing EOF can still come from the server's read timeout.
+        var answered = await ExchangeAsync("State", query: true, newline: true, halfClose: false,
+            trace: stage => Console.WriteLine($"::notice::Control LF only {DateTimeOffset.UtcNow:O} {stage}"));
+        _ = KomorebiState.Parse(answered);
+    }
+
+    private static async Task StressQueriesAsync(Notifications notifications)
+    {
+        for (var i = 0; i < 2000; i++)
+        {
+            var type = i % 4 == 0 ? "GlobalState" : "State";
+            var trace = new List<string>();
+            try
+            {
+                var reply = await ExchangeAsync(type, query: true,
+                    trace: stage => trace.Add($"{DateTimeOffset.UtcNow:O} {stage}"));
+                using var json = JsonDocument.Parse(reply);
+                Require(json.RootElement.ValueKind == JsonValueKind.Object, $"Reply was {json.RootElement.ValueKind}.");
+            }
+            catch (Exception ex)
+            {
+                foreach (var change in trace)
+                    Console.WriteLine($"::notice::Query {i + 1} {type} {change}");
+                File.WriteAllLines(Path.Combine(Artifacts, "query-miss-stages.txt"), trace);
+                File.WriteAllLines(Path.Combine(Artifacts, "query-miss-events.ndjson"), notifications.Snapshot().TakeLast(12));
+                throw new InvalidOperationException($"Direct query {i + 1} {type} failed ({trace.LastOrDefault()}): {ex.Message}", ex);
+            }
+            if (i % 10 == 9)
+                await Task.Delay(5);
+        }
     }
 
     private static async Task VerifyQueriesAsync((nint First, nint Second) windows)
@@ -343,7 +408,9 @@ internal static class Program
 
     private static async Task ReportMissAsync(Notifications notifications, int start, nint expected)
     {
-        var sinceDispatch = notifications.Snapshot().Skip(start).ToArray();
+        var frames = notifications.Snapshot();
+        var sinceDispatch = frames.Skip(start).ToArray();
+        File.WriteAllLines(Path.Combine(Artifacts, "before-miss-events.ndjson"), frames.Take(start).TakeLast(8));
         File.WriteAllLines(Path.Combine(Artifacts, "miss-events.ndjson"), sinceDispatch);
         foreach (var line in sinceDispatch.TakeLast(12))
         {

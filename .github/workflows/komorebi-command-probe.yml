@@ -9,8 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2, 3, 4]
+        trial: [1, 2]
         framing: [eof, newline]
+        case: [query, mixed-focus]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -33,6 +34,7 @@ jobs:
         env:
           PROBE_SEED: 10${{ matrix.trial }}
           PROBE_FRAMING: ${{ matrix.framing }}
+          PROBE_CASE: ${{ matrix.case }}
         shell: pwsh
         run: |
           $cli = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Select-Object -First 1
@@ -56,5 +58,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: komorebi-command-probe-${{ matrix.framing }}-${{ matrix.trial }}
+          name: komorebi-command-probe-${{ matrix.case }}-${{ matrix.framing }}-${{ matrix.trial }}
           path: artifacts/komorebi-command-probe/
