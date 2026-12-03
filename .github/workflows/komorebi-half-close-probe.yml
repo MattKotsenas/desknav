@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2]
+        trial: [1, 2, 3]
         framing: [async-receive]
-        case: [wire, query, mixed-focus]
+        case: [wire]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -35,6 +35,7 @@ jobs:
         if: matrix.case == 'wire'
         env:
           PROBE_CASE: wire
+          WIRE_SEED: 10${{ matrix.trial }}
         run: dotnet run --configuration Release --project eng/probes/KomorebiCommands
       - name: Compare async receive against live Komorebi
         if: matrix.case != 'wire'

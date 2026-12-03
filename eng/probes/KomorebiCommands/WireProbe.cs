@@ -21,36 +21,42 @@ internal static class WireProbe
             listener.Listen(16);
 
             var control = await Exchange(listener, endpoint, "blocking", halfClose: false);
-            Require(control.End == "TimedOut", $"Opening the send side should prevent EOF: {control}");
+            Require(control.End.StartsWith("TimedOut", StringComparison.Ordinal), $"Opening the send side should prevent EOF: {control}");
             Console.WriteLine($"::notice::No-half-close control: {control}");
             var includeWinSock = OperatingSystem.IsWindows();
             string[] modes = includeWinSock
                 ? ["blocking", "async-receive", "managed-connect", "managed-send", "managed-send-native-shutdown", "native-send", "async-peer"]
                 : ["blocking", "async-receive", "managed-connect", "managed-send", "async-peer"];
             var samples = int.TryParse(Environment.GetEnvironmentVariable("WIRE_SAMPLES"), out var count) ? count : 8000;
-            var results = new List<string>();
-            foreach (var mode in modes)
+            var stats = modes.ToDictionary(mode => mode, _ => new Stats());
+            var random = new Random(int.TryParse(Environment.GetEnvironmentVariable("WIRE_SEED"), out var seed) ? seed : 33);
+            for (var trial = 0; trial < samples; trial++)
             {
-                var passed = 0;
-                var missing = 0;
-                var pending = 0;
-                for (var i = 0; i < samples && missing < 3; i++)
+                random.Shuffle(modes);
+                foreach (var mode in modes)
                 {
+                    var stat = stats[mode];
                     var result = await Exchange(listener, endpoint, mode);
-                    pending += result.NativePending ? 1 : 0;
+                    stat.Pending += result.NativePending ? 1 : 0;
                     if (result.End == "EOF")
                     {
-                        passed++;
+                        stat.Passed++;
                         continue;
                     }
-                    missing++;
-                    Console.WriteLine($"::notice::{mode} #{i + 1}: {result}");
+                    stat.Missing++;
+                    stat.FirstFailure ??= $"#{trial + 1} {result}";
+                    if (stat.Missing >= 4)
+                        break;
                 }
-                var summary = $"{mode}: {passed} complete, {missing} failed, {pending} native WSASend pending completions";
-                Console.WriteLine($"::notice::{summary}");
-                results.Add(summary);
-            }
 
+                if (stats.Values.Any(stat => stat.Missing >= 4))
+                    break;
+            }
+            var results = stats.Select(entry =>
+                $"{entry.Key}: {entry.Value.Passed} complete, {entry.Value.Missing} failed" +
+                (entry.Key == "native-send" ? $", {entry.Value.Pending} native WSASend pending completions" : "") +
+                (entry.Value.FirstFailure is { } failure ? $"; first miss {failure}" : "")).ToArray();
+            Console.WriteLine($"::notice::Interleaved wire results: {string.Join("%0A", results)}");
             await VerifyReceiveCancellation(listener, endpoint);
             File.WriteAllLines(Path.Combine(artifacts, "wire-results.txt"), results);
             return 0;
@@ -155,7 +161,9 @@ internal static class WireProbe
         }
         catch (SocketException ex)
         {
-            return Report(ex.SocketErrorCode.ToString());
+            var details = ex.SocketErrorCode == SocketError.TimedOut
+                ? $" (readable immediately after timeout: {peer.Poll(0, SelectMode.SelectRead)})" : "";
+            return Report(ex.SocketErrorCode + details);
         }
         catch (OperationCanceledException) when (readBudget.IsCancellationRequested)
         {
@@ -196,6 +204,12 @@ internal static class WireProbe
     {
         if (!condition)
             throw new InvalidOperationException(failure);
+    }
+
+    private sealed class Stats
+    {
+        internal int Passed, Missing, Pending;
+        internal string? FirstFailure;
     }
 
     private sealed record Observation(int Bytes, bool Matched, string End, double Milliseconds, bool NativePending);
