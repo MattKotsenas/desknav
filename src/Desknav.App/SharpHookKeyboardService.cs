@@ -19,7 +19,8 @@ internal sealed class SharpHookKeyboardService(
     KeyboardHintPublication hints,
     WindowModeBorder border,
     IHostApplicationLifetime applicationLifetime,
-    ILogger<SharpHookKeyboardService> log)
+    ILogger<SharpHookKeyboardService> log,
+    TimeProvider time)
     : BackgroundService
 {
     private readonly TaskCompletionSource _ready =
@@ -36,7 +37,7 @@ internal sealed class SharpHookKeyboardService(
         var input = new KeyboardInput();
         TargetDiscoveryRequestId? selectedHint = null;
         var readForeground = desktop.ReadForeground;
-        var pointer = new PointerOutput(desktop, log, TimeProvider.System, DismissHint);
+        var pointer = new PointerOutput(desktop, log, time, DismissHint);
         using var pointerStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var pointerRun = pointer.RunAsync(pointerStop.Token);
         using var hook = new SimpleGlobalHook();
@@ -47,7 +48,7 @@ internal sealed class SharpHookKeyboardService(
         try
         {
             var running = hook.RunAsync(GlobalHookType.Keyboard, useBackgroundThread: true);
-            if (await Task.WhenAny(Ready, running).WaitAsync(TimeSpan.FromSeconds(5))
+            if (await Task.WhenAny(Ready, running).WaitAsync(TimeSpan.FromSeconds(5), time)
                     .ConfigureAwait(false) == Ready)
             {
                 using var registration = stoppingToken.Register(hook.Stop);

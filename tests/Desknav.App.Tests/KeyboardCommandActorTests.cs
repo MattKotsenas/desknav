@@ -63,7 +63,7 @@ public sealed class KeyboardCommandActorTests
         }
     }
 
-    private sealed class PausedClient : KomorebiClient
+    private sealed class PausedClient() : KomorebiClient(TimeProvider.System)
     {
         internal ConcurrentQueue<string> Effects { get; } = new();
         internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -12,8 +12,8 @@ internal sealed class KomorebiWindowRules : BackgroundService
 
     public KomorebiWindowRules(
         KomorebiEventReader reader, KomorebiClient client, KeyboardDesktop desktop,
-        WindowModeBorder border, ILogger<KomorebiWindowRules> logger)
-        : this(reader, client, new WindowRuleDesktop(desktop), TimeProvider.System, logger, border.Refresh) { }
+        WindowModeBorder border, ILogger<KomorebiWindowRules> logger, TimeProvider time)
+        : this(reader, client, new WindowRuleDesktop(desktop), time, logger, border.Refresh) { }
 
     internal KomorebiWindowRules(
         KomorebiEventReader reader, KomorebiClient client, WindowRuleDesktop desktop, TimeProvider time, ILogger logger,

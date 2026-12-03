@@ -11,7 +11,7 @@ internal sealed record KomorebiEvent(
     internal const string MoveToMonitor = "MoveContainerToMonitorNumber";
 }
 
-internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<KomorebiEventReader> logger)
+internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<KomorebiEventReader> logger, TimeProvider time)
 {
     private static readonly TimeSpan InitialRetry = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan MaximumRetry = TimeSpan.FromSeconds(10);
@@ -37,9 +37,8 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
                 try
                 {
                     await client.RunAsync(cancellationToken, "subscribe-pipe", pipeName);
-                    using (var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                    using (var connect = new LinkedDeadline(cancellationToken, ConnectionTimeout, time))
                     {
-                        connect.CancelAfter(ConnectionTimeout);
                         await pipe.WaitForConnectionAsync(connect.Token);
                     }
 
@@ -90,7 +89,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
 
             try
             {
-                await Task.Delay(delay, cancellationToken);
+                await Task.Delay(delay, time, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -103,7 +102,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
 
     private async Task UnsubscribeAsync(string pipeName)
     {
-        using var cleanup = new CancellationTokenSource(CleanupTimeout);
+        using var cleanup = new CancellationTokenSource(CleanupTimeout, time);
         try
         {
             await client.RunAsync(cleanup.Token, "unsubscribe-pipe", pipeName);

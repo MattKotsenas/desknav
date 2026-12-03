@@ -44,7 +44,8 @@ public sealed partial class DesktopOverlayTests
                     services.AddSingleton<KomorebiClient>(komorebi);
                     services.AddSingleton(provider => new WindowModeBorder(
                         new WindowModeBorderTests.RecordingClient(),
-                        provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WindowModeBorder>>()));
+                        provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WindowModeBorder>>(),
+                        provider.GetRequiredService<TimeProvider>()));
                 })
                 .Build();
             await host.StartAsync(token);
@@ -419,7 +420,7 @@ public sealed partial class DesktopOverlayTests
         }
     }
 
-    private sealed class PausedSweepClient : KomorebiClient
+    private sealed class PausedSweepClient() : KomorebiClient(TimeProvider.System)
     {
         internal Channel<string> Effects { get; } = Channel.CreateUnbounded<string>();
         internal TaskCompletionSource FinishFocus { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

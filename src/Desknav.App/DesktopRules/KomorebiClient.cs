@@ -2,12 +2,11 @@ using System.Diagnostics;
 
 namespace Desknav.App.DesktopRules;
 
-internal class KomorebiClient
+internal class KomorebiClient(TimeProvider time)
 {
     internal virtual async Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        using var deadline = new LinkedDeadline(cancellationToken, TimeSpan.FromSeconds(5), time);
         var start = new ProcessStartInfo("komorebic.exe")
         {
             UseShellExecute = false,

@@ -15,8 +15,8 @@ internal sealed class WindowReacquisition
     private readonly SweepFocusGate _focusGate;
 
     internal WindowReacquisition(
-        KomorebiClient client, ILogger<WindowReacquisition> logger, SweepFocusGate focusGate)
-        : this(client.RunAsync, logger, new WindowsSweepSurface(), token => Task.Delay(FocusSettle, token), focusGate)
+        KomorebiClient client, ILogger<WindowReacquisition> logger, SweepFocusGate focusGate, TimeProvider time)
+        : this(client.RunAsync, logger, new WindowsSweepSurface(), token => Task.Delay(FocusSettle, time, token), focusGate)
     {
     }
 
