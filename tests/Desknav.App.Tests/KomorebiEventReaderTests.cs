@@ -148,14 +148,16 @@ public sealed class KomorebiEventReaderTests
         try
         {
             var firstName = await NextCommandAsync(client, "subscribe-pipe", stop.Token);
-            await time.WaitForTimerAsync(TimeSpan.FromSeconds(5), stop.Token);
+            var connectionTimedOut = await time.GetTimerSignalAsync(TimeSpan.FromSeconds(5), stop.Token);
             time.Advance(TimeSpan.FromMilliseconds(4999));
+            Assert.False(connectionTimedOut.IsCompleted);
             Assert.False(client.Commands.Reader.TryPeek(out _));
 
             time.Advance(TimeSpan.FromMilliseconds(1));
             Assert.Equal(firstName, await NextCommandAsync(client, "unsubscribe-pipe", stop.Token));
-            await time.WaitForTimerAsync(TimeSpan.FromMilliseconds(250), stop.Token);
+            var retryElapsed = await time.GetTimerSignalAsync(TimeSpan.FromMilliseconds(250), stop.Token);
             time.Advance(TimeSpan.FromMilliseconds(249));
+            Assert.False(retryElapsed.IsCompleted);
             Assert.False(client.Commands.Reader.TryPeek(out _));
 
             time.Advance(TimeSpan.FromMilliseconds(1));
@@ -173,19 +175,29 @@ public sealed class KomorebiEventReaderTests
 
     private sealed class ObservableClock : FakeTimeProvider
     {
-        private readonly Channel<TimeSpan> _timers = Channel.CreateUnbounded<TimeSpan>();
+        private readonly Channel<(TimeSpan Delay, Task Fired)> _timers =
+            Channel.CreateUnbounded<(TimeSpan Delay, Task Fired)>();
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            _timers.Writer.TryWrite(dueTime);
+            var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timer = base.CreateTimer(value =>
+            {
+                fired.TrySetResult();
+                callback(value);
+            }, state, dueTime, period);
+            _timers.Writer.TryWrite((dueTime, fired.Task));
             return timer;
         }
 
-        public async Task WaitForTimerAsync(TimeSpan delay, CancellationToken token)
+        // Synchronize with timer registration without waiting for wall-clock time.
+        public async Task<Task> GetTimerSignalAsync(TimeSpan delay, CancellationToken token)
         {
-            while (await _timers.Reader.ReadAsync(token) != delay)
+            while (true)
             {
+                var timer = await _timers.Reader.ReadAsync(token);
+                if (timer.Delay == delay)
+                    return timer.Fired;
             }
         }
     }

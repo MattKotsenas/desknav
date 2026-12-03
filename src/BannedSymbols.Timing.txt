@@ -1,5 +1,6 @@
 P:System.TimeProvider.System;Inject a TimeProvider. Use the system clock only at the composition root.
 P:System.DateTime.Now;Use the injected TimeProvider for wall-clock time.
+P:System.DateTime.Today;Use the injected TimeProvider for wall-clock time.
 P:System.DateTime.UtcNow;Use the injected TimeProvider for wall-clock time.
 P:System.DateTimeOffset.Now;Use the injected TimeProvider for wall-clock time.
 P:System.DateTimeOffset.UtcNow;Use the injected TimeProvider for wall-clock time.
