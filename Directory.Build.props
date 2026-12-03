@@ -17,5 +17,7 @@
       PrivateAssets="All" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="All" />
     <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt" />
+    <!-- Only product projects have the timing rules file in an ancestor directory. -->
+    <AdditionalFiles Include="$([MSBuild]::GetPathOfFileAbove('BannedSymbols.Timing.txt', '$(MSBuildProjectDirectory)'))" />
   </ItemGroup>
 </Project>

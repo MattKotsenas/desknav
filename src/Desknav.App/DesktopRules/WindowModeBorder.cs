@@ -20,6 +20,7 @@ internal sealed class WindowModeBorder : BackgroundService
     ];
 
     private readonly KomorebiClient _client;
+    private readonly TimeProvider _time;
     private readonly ILogger<WindowModeBorder> _logger;
     private readonly Channel<bool> _intent = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
     {
@@ -31,10 +32,11 @@ internal sealed class WindowModeBorder : BackgroundService
     private bool _active;
     private int _refresh;
 
-    public WindowModeBorder(KomorebiClient client, ILogger<WindowModeBorder> logger)
+    public WindowModeBorder(KomorebiClient client, ILogger<WindowModeBorder> logger, TimeProvider time)
     {
         _client = client;
         _logger = logger;
+        _time = time;
     }
 
     internal void Publish(bool active)
@@ -80,7 +82,7 @@ internal sealed class WindowModeBorder : BackgroundService
 
     private async Task<bool?> TryPaintAsync(bool active)
     {
-        using var deadline = new CancellationTokenSource(PaintTimeout);
+        using var deadline = new CancellationTokenSource(PaintTimeout, _time);
         try
         {
             using var before = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "global-state"));
@@ -107,7 +109,7 @@ internal sealed class WindowModeBorder : BackgroundService
                 if (state.RootElement.TryGetProperty("is_paused", out var paused) && paused.ValueKind == JsonValueKind.True)
                     return null;
 
-                await Task.Delay(TimeSpan.FromMilliseconds(40), deadline.Token);
+                await Task.Delay(TimeSpan.FromMilliseconds(40), _time, deadline.Token);
             }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or TimeoutException or JsonException or KeyNotFoundException ||

@@ -199,7 +199,7 @@ public sealed partial class DesktopOverlayTests
                 Assert.Equal("call-title-updated", await calendar.StandardOutput.ReadLineAsync(token));
                 Assert.Equal(calendarWindow, calendar.MainWindowHandle);
                 await FocusTeamsFixture(calendarWindow, token);
-                await TeamsCallActor.JoinCalendarSelection(surface, new KeyboardDesktop(), target, calendarWindow, token);
+                await TeamsCallActor.JoinCalendarSelection(surface, new KeyboardDesktop(), target, calendarWindow, TimeProvider.System, token);
                 Tap(calendarWindow, KeyCode.VcY);
                 Assert.Equal("down:Y", await calendar.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("up:Y", await calendar.StandardOutput.ReadLineAsync(token));

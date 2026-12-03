@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Desknav.App.DesktopRules;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Desknav.App.Tests;
 
@@ -132,8 +133,77 @@ public sealed class KomorebiEventReaderTests
         }
     }
 
+    [Fact]
+    public async Task MissingPipeConnectionTimesOutAndRetriesOnTheInjectedClock()
+    {
+        using var stop = CreateTestDeadline();
+        var client = new PipeClient();
+        var time = new ObservableClock();
+        var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance, time);
+        var run = reader.RunAsync(
+            (_, _) => throw new InvalidOperationException("No pipe writer connected."),
+            () => { },
+            stop.Token);
+
+        try
+        {
+            var firstName = await NextCommandAsync(client, "subscribe-pipe", stop.Token);
+            var connectionTimedOut = await time.GetTimerSignalAsync(TimeSpan.FromSeconds(5), stop.Token);
+            time.Advance(TimeSpan.FromMilliseconds(4999));
+            Assert.False(connectionTimedOut.IsCompleted);
+            Assert.False(client.Commands.Reader.TryPeek(out _));
+
+            time.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Equal(firstName, await NextCommandAsync(client, "unsubscribe-pipe", stop.Token));
+            var retryElapsed = await time.GetTimerSignalAsync(TimeSpan.FromMilliseconds(250), stop.Token);
+            time.Advance(TimeSpan.FromMilliseconds(249));
+            Assert.False(retryElapsed.IsCompleted);
+            Assert.False(client.Commands.Reader.TryPeek(out _));
+
+            time.Advance(TimeSpan.FromMilliseconds(1));
+            var secondName = await NextCommandAsync(client, "subscribe-pipe", stop.Token);
+            Assert.NotEqual(firstName, secondName);
+            stop.Cancel();
+            Assert.Equal(secondName, await NextCommandAsync(client, "unsubscribe-pipe", TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            stop.Cancel();
+            await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+    }
+
+    private sealed class ObservableClock : FakeTimeProvider
+    {
+        private readonly Channel<(TimeSpan Delay, Task Fired)> _timers =
+            Channel.CreateUnbounded<(TimeSpan Delay, Task Fired)>();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var fired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var timer = base.CreateTimer(value =>
+            {
+                fired.TrySetResult();
+                callback(value);
+            }, state, dueTime, period);
+            _timers.Writer.TryWrite((dueTime, fired.Task));
+            return timer;
+        }
+
+        // Synchronize with timer registration without waiting for wall-clock time.
+        public async Task<Task> GetTimerSignalAsync(TimeSpan delay, CancellationToken token)
+        {
+            while (true)
+            {
+                var timer = await _timers.Reader.ReadAsync(token);
+                if (timer.Delay == delay)
+                    return timer.Fired;
+            }
+        }
+    }
+
     private static KomorebiEventReader CreateReader(KomorebiClient client) =>
-        new(client, NullLogger<KomorebiEventReader>.Instance);
+        new(client, NullLogger<KomorebiEventReader>.Instance, TimeProvider.System);
 
     private static CancellationTokenSource CreateTestDeadline()
     {
@@ -191,7 +261,7 @@ public sealed class KomorebiEventReaderTests
 
     private const string FocusedState = """{"monitors":{"focused":0,"elements":[{"workspaces":{"focused":0,"elements":[{"layer":"Floating","containers":{"focused":0,"elements":[]},"floating_windows":{"focused":0,"elements":[{"hwnd":42,"exe":"ms-teams.exe","title":"Meeting"}]}}]}}]}}""";
 
-    private sealed class PipeClient(bool failFirstSubscribe = false) : KomorebiClient
+    private sealed class PipeClient(bool failFirstSubscribe = false) : KomorebiClient(TimeProvider.System)
     {
         private bool _failFirstSubscribe = failFirstSubscribe;
 

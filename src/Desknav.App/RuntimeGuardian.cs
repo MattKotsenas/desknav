@@ -33,7 +33,8 @@ internal sealed class RuntimeGuardian : ReceiveActor
         WindowReacquisition reacquisition,
         LocalDesktopActions localActions,
         KomorebiClient komorebiClient,
-        SweepFocusGate sweepFocusGate)
+        SweepFocusGate sweepFocusGate,
+        TimeProvider time)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
@@ -62,7 +63,7 @@ internal sealed class RuntimeGuardian : ReceiveActor
         Context.Watch(sweep);
         Receive<KeyboardCommand.ReacquireWindows>(sweep.Forward);
         var teams = Context.ActorOf(
-            Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop, stopping)),
+            Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop, stopping, time)),
             "teams-call");
         Context.Watch(teams);
         Receive<KeyboardCommand.LeaveTeamsCall>(teams.Forward);
