@@ -62,7 +62,6 @@ internal class KomorebiClient
         var pending = request.Encode();
         while (!pending.IsEmpty)
         {
-            token.ThrowIfCancellationRequested();
             var sent = await socket.SendAsync(pending, SocketFlags.None, token).ConfigureAwait(false);
             if (sent == 0)
                 throw new InvalidOperationException($"Komorebi closed the connection while sending {request.Type}.");
