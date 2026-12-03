@@ -47,6 +47,7 @@ internal static class Program
             return 0;
         Console.Error.WriteLine($"::error::{error.Message}");
         Console.Error.WriteLine(error);
+        Console.WriteLine($"::notice::Probe exception location: {error.StackTrace?.Split(Environment.NewLine)[0]?.Trim()}");
         return 1;
     }
 
@@ -271,9 +272,14 @@ internal static class Program
             return string.Empty;
         }
 
-        using var stream = new NetworkStream(socket);
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        return await reader.ReadToEndAsync(deadline.Token);
+        // On Windows the peer can close between our half-close and construction
+        // of a NetworkStream. Receive directly so the buffered reply can still drain.
+        using var response = new MemoryStream();
+        var buffer = new byte[4096];
+        int received;
+        while ((received = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, deadline.Token)) != 0)
+            response.Write(buffer, 0, received);
+        return Encoding.UTF8.GetString(response.GetBuffer(), 0, checked((int)response.Length));
     }
 
     private static async Task VerifyQueriesAsync((nint First, nint Second) windows)
