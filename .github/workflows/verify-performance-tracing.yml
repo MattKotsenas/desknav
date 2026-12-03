@@ -26,12 +26,25 @@ jobs:
         shell: pwsh
         run: |
           $env:DESKNAV_TRACING_MEASUREMENT = Join-Path $pwd 'tracing-windows.jsonl'
-          dotnet test --project tests/Desknav.App.Tests -c Release --no-build --explicit only --filter-method '*MeasureTracingInputOverhead' --minimum-expected-tests 1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-Content $env:DESKNAV_TRACING_MEASUREMENT | ForEach-Object { Write-Output "::notice title=Tracing overhead::$_" }
+          $report = Join-Path $pwd 'tracing-measurement.xml'
+          dotnet test --project tests/Desknav.App.Tests -c Release --no-build --explicit only --filter-method '*MeasureTracingInputOverhead' --minimum-expected-tests 1 --report-xunit --report-xunit-filename $report
+          $result = $LASTEXITCODE
+          if (Test-Path $env:DESKNAV_TRACING_MEASUREMENT) {
+            Get-Content $env:DESKNAV_TRACING_MEASUREMENT | ForEach-Object { Write-Output "::notice title=Tracing overhead::$_" }
+          }
+          if ($result -ne 0 -and (Test-Path $report)) {
+            [xml]$xml = Get-Content $report -Raw
+            foreach ($failure in $xml.SelectNodes('//test/failure')) {
+              $message = ($failure.message + "`n" + $failure.'stack-trace').Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+              Write-Output "::error::$message"
+            }
+          }
+          exit $result
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: tracing-windows
-          path: tracing-windows.jsonl
+          path: |
+            tracing-windows.jsonl
+            tracing-measurement.xml
           if-no-files-found: ignore
