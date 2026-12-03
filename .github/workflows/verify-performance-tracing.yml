@@ -1,0 +1,37 @@
+name: Verify performance tracing
+
+on:
+  push:
+    branches: [feature/performance-tracing-verification]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Verify traced desktop hint and OTLP export
+        shell: pwsh
+        run: |
+          dotnet test --project tests/Desknav.App.Tests -c Release --explicit only --filter-method '*RealHookExportsHintStagesAndKeyEvents' --minimum-expected-tests 1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compare tracing off and on
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $env:DESKNAV_TRACING_MEASUREMENT = Join-Path $pwd 'tracing-windows.jsonl'
+          dotnet test --project tests/Desknav.App.Tests -c Release --no-build --explicit only --filter-method '*MeasureTracingInputOverhead' --minimum-expected-tests 1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content $env:DESKNAV_TRACING_MEASUREMENT | ForEach-Object { Write-Output "::notice title=Tracing overhead::$_" }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: tracing-windows
+          path: tracing-windows.jsonl
+          if-no-files-found: ignore
