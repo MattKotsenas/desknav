@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2]
+        trial: [1, 2, 3]
     runs-on: windows-latest
     timeout-minutes: 5
     env:

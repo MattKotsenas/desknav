@@ -17,31 +17,32 @@ internal static class WireProbe
             listener.Bind(endpoint);
             listener.Listen(16);
 
-            var control = await Exchange(listener, endpoint, asyncSend: false, halfClose: false);
+            var control = await Exchange(listener, endpoint, new(false, false), halfClose: false);
             RequirePayload(control);
             if (control.End != SocketError.TimedOut.ToString())
                 throw new InvalidOperationException($"Open-send control should time out; got {control}.");
             Console.WriteLine($"::notice::Wire control: {control}");
 
             var failed = false;
-            foreach (var asyncSend in new[] { false, true })
+            SendMode[] modes = [new(false, false), new(true, false), new(false, true), new(true, true)];
+            foreach (var mode in modes)
             {
-                const int exchanges = 4000;
+                const int exchanges = 8000;
                 var i = 0;
                 for (; i < exchanges; i++)
                 {
-                    var result = await Exchange(listener, endpoint, asyncSend, halfClose: true);
+                    var result = await Exchange(listener, endpoint, mode, halfClose: true);
                     RequirePayload(result);
                     if (result.End != "EOF")
                     {
                         failed = true;
-                        results.Add(new { asyncSend, firstFailure = i + 1, result });
-                        Console.WriteLine($"::error::Wire {SendKind(asyncSend)} exchange {i + 1}: complete payload, no EOF; {result}");
+                        results.Add(new { mode, firstFailure = i + 1, result });
+                        Console.WriteLine($"::error::Wire {mode} exchange {i + 1}: complete payload, no EOF; {result}");
                         break;
                     }
                 }
-                Console.WriteLine($"::notice::Wire {SendKind(asyncSend)}: {i}/{exchanges} received complete payload and EOF.");
-                results.Add(new { asyncSend, passed = i, exchanges });
+                Console.WriteLine($"::notice::Wire {mode}: {i}/{exchanges} received complete payload and EOF.");
+                results.Add(new { mode, passed = i, exchanges });
             }
             return failed ? 1 : 0;
         }
@@ -52,10 +53,14 @@ internal static class WireProbe
         }
     }
 
-    private static string SendKind(bool asyncSend) => asyncSend ? "async send" : "blocking send";
+    private sealed record SendMode(bool AsyncConnect, bool AsyncSend)
+    {
+        public override string ToString() =>
+            $"connect {(AsyncConnect ? "async" : "blocking")}, send {(AsyncSend ? "async" : "blocking")}";
+    }
 
     private static async Task<Observation> Exchange(
-        Socket listener, UnixDomainSocketEndPoint endpoint, bool asyncSend, bool halfClose)
+        Socket listener, UnixDomainSocketEndPoint endpoint, SendMode mode, bool halfClose)
     {
         // Komorebi accepts a one-shot stream and reads it with a blocking 1 s timeout.
         var reading = Task.Run(() =>
@@ -86,14 +91,14 @@ internal static class WireProbe
         });
 
         using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        if (asyncSend)
+        if (mode.AsyncConnect)
             await client.ConnectAsync(endpoint);
         else
             client.Connect(endpoint);
 
         for (var sent = 0; sent < Payload.Length;)
         {
-            var count = asyncSend
+            var count = mode.AsyncSend
                 ? await client.SendAsync(Payload.AsMemory(sent), SocketFlags.None)
                 : client.Send(Payload.AsSpan(sent), SocketFlags.None);
             if (count <= 0)
