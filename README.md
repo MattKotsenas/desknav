@@ -15,9 +15,9 @@ control, and target hints. Komorebi remains the window manager.
 
 ## Run Desknav
 
-Keep Komorebi running and put `komorebic.exe` on PATH. Stop other keyboard
-remappers, pointer tools, and desktop automation that handles the same
-shortcuts or rules. In a PowerShell window, run:
+Keep Komorebi running. Desknav uses its local command socket and does not
+need `komorebic.exe` on PATH. Stop other keyboard remappers, pointer tools,
+and desktop automation that handles the same shortcuts or rules. In a PowerShell window, run:
 
 ```powershell
 dotnet run --project src\Desknav.App

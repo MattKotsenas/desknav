@@ -27,8 +27,8 @@ refuses restoration, later shortcuts act on the current foreground. The sweep
 checks focus before each `manage` request, but
 Komorebi resolves the foreground when it handles the request. Without a
 usable state snapshot, Desknav retiles without trying to manage windows.
-Keyboard shortcuts and desktop rules use the same cancellable Komorebi CLI
-client; an effect already delivered to Komorebi cannot be recalled.
+Keyboard shortcuts and desktop rules use the same cancellable Komorebi
+socket client; an effect already delivered to Komorebi cannot be recalled.
 
 The Windows hook publishes only changes in window-mode activity to a border
 worker. It coalesces changes, checks the reported colours, and reapplies them
@@ -165,10 +165,14 @@ and API signatures at that boundary.
 ### Komorebi
 
 Komorebi remains the external window manager. Desktop effects share a
-cancellable CLI client but do not all share a queue. The window rule service
-subscribes to Komorebi notifications on a named pipe. Rules query live state
-where their policy needs it; a completed CLI call does not establish that the
-requested desktop effect happened.
+cancellable client but do not all share a queue. The client uses a fresh local
+socket connection for each newline-terminated request. It uses blocking socket
+I/O off the hook, with a deadline that ends the wait and aborts the connection.
+The keyboard command actor waits for EOF before dispatching its next command.
+EOF does not acknowledge a desktop effect, and the client does not replay
+commands with uncertain outcomes. The window rule service sends its
+subscription without waiting for EOF so it can drain the initial state from
+the notification pipe. Rules query live state where their policy needs it.
 
 ### UI Automation
 
