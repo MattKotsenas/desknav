@@ -23,6 +23,9 @@ internal static class Program
     private static int Main(string[] args)
     {
         Directory.CreateDirectory(Artifacts);
+        if (Investigation == "wire")
+            return WireProbe.Run(Artifacts).GetAwaiter().GetResult();
+
         Application.EnableVisualStyles();
         using var first = Fixture(100);
         using var second = Fixture(650);
