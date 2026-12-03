@@ -6,5 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../src/Desknav.App/DesktopRules/KomorebiClient.cs" Link="KomorebiClient.cs" />
+    <Compile Include="../../../src/Desknav.App/DesktopRules/KomorebiState.cs" Link="KomorebiState.cs" />
+    <ProjectReference Include="../../../src/Desknav.ControlPlane/Desknav.ControlPlane.csproj" />
   </ItemGroup>
 </Project>

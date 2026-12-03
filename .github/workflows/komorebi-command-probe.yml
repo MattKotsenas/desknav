@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2]
+        trial: [1, 2, 3, 4]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -29,6 +29,8 @@ jobs:
           }
           Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
       - name: Measure focus and move against live Komorebi
+        env:
+          PROBE_SEED: 10${{ matrix.trial }}
         shell: pwsh
         run: |
           $cli = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Select-Object -First 1

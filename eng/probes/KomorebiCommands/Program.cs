@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -69,13 +71,18 @@ internal static class Program
                 try
                 {
                     await ArrangeAsync(windows);
-                    var random = new Random(101);
+                    await using var notifications = await Notifications.SubscribeAsync();
+                    await VerifyQueriesAsync(windows);
+                    checks["Socket queries and pipe seed"] = "Both queries match CLI observables; direct subscription delivered state";
+                    var random = new Random(int.Parse(Environment.GetEnvironmentVariable("PROBE_SEED") ?? "101"));
                     foreach (var verb in new[] { "focus", "move" })
                     {
                         // Balance transport and direction; pair adjacent observations of each transport.
-                        for (var block = -3; block < 40; block++)
+                        var blocks = verb == "focus" ? 120 : 40;
+                        for (var block = -3; block < blocks; block++)
                         {
-                            var transports = Enum.GetValues<Transport>();
+                            // Don't let a fire-and-forget command contaminate the paced comparison.
+                            var transports = new[] { Transport.Cli, Transport.WaitForEof };
                             random.Shuffle(transports.AsSpan());
                             foreach (var transport in transports)
                             {
@@ -90,6 +97,7 @@ internal static class Program
                                     bool Changed() => verb == "focus"
                                         ? GetForegroundWindow() == other
                                         : priorX > otherX ? X(foreground) < X(other) : X(foreground) > X(other);
+                                    var notificationStart = notifications.Count;
                                     try
                                     {
                                         var sample = await ObserveAsync(verb, transport, direction, Changed);
@@ -99,6 +107,7 @@ internal static class Program
                                     catch (TimeoutException ex)
                                     {
                                         Console.WriteLine($"::warning::{ex.Message} Block {block}, sample {index}; source 0x{foreground:X}, destination 0x{other:X}, actual foreground 0x{GetForegroundWindow():X}; initial tile X {priorX}/{otherX}, actual {X(foreground)}/{X(other)}.");
+                                        await ReportMissAsync(notifications, notificationStart, other);
                                         throw;
                                     }
                                     await Task.Delay(85);
@@ -140,6 +149,9 @@ internal static class Program
                         Require(passed == 24 || transport == Transport.WriteAndClose,
                             $"{transport} missed a rapid pair. See the recorded observations.");
                     }
+
+                    await notifications.UnsubscribeAsync();
+                    checks["Direct unsubscribe"] = "Removing a subscription closed its live notification pipe";
                 }
                 finally
                 {
@@ -161,6 +173,10 @@ internal static class Program
             try
             {
                 await ArrangeAsync(windows);
+                await using var notifications = await Notifications.SubscribeAsync();
+                await VerifyQueriesAsync(windows);
+                await notifications.UnsubscribeAsync();
+                checks["Queries and subscription after restart"] = "Queries and a fresh subscription worked";
                 var from = GetForegroundWindow();
                 var other = Other(windows, from);
                 var direction = X(from) < X(other) ? "right" : "left";
@@ -224,27 +240,146 @@ internal static class Program
             return;
         }
 
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await ExchangeAsync(verb == "focus" ? "FocusWindow" : "MoveWindow",
+            direction == "left" ? "Left" : "Right", waitForEof: transport == Transport.WaitForEof);
+    }
+
+    private static async Task<string> ExchangeAsync(
+        string type, string? content = null, bool waitForEof = true, bool query = false)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await socket.ConnectAsync(Endpoint, deadline.Token);
-        var message = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
-        {
-            type = verb == "focus" ? "FocusWindow" : "MoveWindow",
-            content = direction == "left" ? "Left" : "Right",
-        }));
+        var message = content is null
+            ? JsonSerializer.SerializeToUtf8Bytes(new { type })
+            : JsonSerializer.SerializeToUtf8Bytes(new { type, content });
         for (var sent = 0; sent < message.Length;)
         {
             var count = await socket.SendAsync(message.AsMemory(sent), SocketFlags.None, deadline.Token);
             Require(count != 0, "Socket closed while sending a command.");
             sent += count;
         }
-        if (transport == Transport.WaitForEof)
+        if (!waitForEof)
+            return string.Empty;
+
+        // Match upstream query framing without treating EOF as application acknowledgement.
+        socket.Shutdown(SocketShutdown.Send);
+        if (!query)
         {
-            // Use the upstream query's half-close/read framing without assuming
-            // EOF means Komorebi applied a command. EOF only ends this connection.
-            socket.Shutdown(SocketShutdown.Send);
             Require(await socket.ReceiveAsync(new byte[1].AsMemory(), SocketFlags.None, deadline.Token) == 0,
-                "Unexpected reply to a focus/move command.");
+                $"Unexpected reply to {type}.");
+            return string.Empty;
+        }
+
+        using var stream = new NetworkStream(socket);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return await reader.ReadToEndAsync(deadline.Token);
+    }
+
+    private static async Task VerifyQueriesAsync((nint First, nint Second) windows)
+    {
+        var rawState = await ExchangeAsync("State", query: true);
+        var state = KomorebiState.Parse(rawState);
+        var cliState = KomorebiState.Parse(await Cli.RunAsync(CancellationToken.None, "state"));
+        Require(state.FocusedTile == cliState.FocusedTile &&
+            state.TrackedHandles.Contains(windows.First) && state.TrackedHandles.Contains(windows.Second),
+            "Direct state did not match the CLI or track both fixtures.");
+
+        var rawGlobal = await ExchangeAsync("GlobalState", query: true);
+        using var global = JsonDocument.Parse(rawGlobal);
+        using var cliGlobal = JsonDocument.Parse(await Cli.RunAsync(CancellationToken.None, "global-state"));
+        Require(JsonElement.DeepEquals(global.RootElement.GetProperty("border_colours"),
+            cliGlobal.RootElement.GetProperty("border_colours")), "Direct border colours did not match CLI.");
+
+        File.WriteAllText(Path.Combine(Artifacts, "state.json"), rawState);
+        File.WriteAllText(Path.Combine(Artifacts, "global-state.json"), rawGlobal);
+    }
+
+    private static async Task ReportMissAsync(Notifications notifications, int start, nint expected)
+    {
+        var sinceDispatch = notifications.Snapshot().Skip(start).ToArray();
+        File.WriteAllLines(Path.Combine(Artifacts, "miss-events.ndjson"), sinceDispatch);
+        foreach (var line in sinceDispatch.TakeLast(12))
+        {
+            using var frame = JsonDocument.Parse(line);
+            var root = frame.RootElement;
+            var evt = root.GetProperty("event");
+            var kind = evt.ValueKind == JsonValueKind.Object ? evt.GetProperty("type").GetString() : evt.GetString();
+            Console.WriteLine($"::notice::Miss event: {kind}; manager tile 0x{KomorebiState.Parse(root.GetProperty("state").GetRawText()).FocusedTile:X}.");
+        }
+
+        try
+        {
+            var raw = await ExchangeAsync("State", query: true);
+            File.WriteAllText(Path.Combine(Artifacts, "miss-state.json"), raw);
+            var state = KomorebiState.Parse(raw);
+            Console.WriteLine($"::notice::After miss: expected 0x{expected:X}, manager tile 0x{state.FocusedTile:X}, Windows foreground 0x{GetForegroundWindow():X}, paused {state.IsPaused}, notifications {sinceDispatch.Length}.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"::notice::Could not query state after miss: {ex.Message}");
+        }
+    }
+
+    private sealed class Notifications : IAsyncDisposable
+    {
+        private readonly string _name = $"desknav-command-probe-{Guid.NewGuid():N}";
+        private readonly ConcurrentQueue<string> _lines = new();
+        private readonly NamedPipeServerStream _pipe;
+        private readonly Task _read;
+
+        private Notifications()
+        {
+            _pipe = new NamedPipeServerStream(_name, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            _read = ReadAsync();
+        }
+
+        internal int Count => _lines.Count;
+        internal string[] Snapshot() => _lines.ToArray();
+
+        internal static async Task<Notifications> SubscribeAsync()
+        {
+            var reader = new Notifications();
+            try
+            {
+                await ExchangeAsync("AddSubscriberPipe", reader._name);
+                WaitFor(() => reader.Count > 0 || reader._read.IsCompleted, "No notification arrived after subscription.");
+                if (reader._read.IsCompleted)
+                    await reader._read;
+                using var first = JsonDocument.Parse(reader.Snapshot().First());
+                Require(first.RootElement.GetProperty("event").GetProperty("type").GetString() == "AddSubscriberPipe" &&
+                    KomorebiState.Parse(first.RootElement.GetProperty("state").GetRawText()).FocusedTile is not null,
+                    "Direct subscription did not receive a seed with focused state.");
+                return reader;
+            }
+            catch
+            {
+                await reader.DisposeAsync();
+                throw;
+            }
+        }
+
+        internal async Task UnsubscribeAsync()
+        {
+            Require(!_read.IsCompleted, "The subscription closed before unsubscribe.");
+            await ExchangeAsync("RemoveSubscriberPipe", _name);
+            await _read.WaitAsync(ObservationTimeout);
+        }
+
+        private async Task ReadAsync()
+        {
+            await _pipe.WaitForConnectionAsync();
+            using var reader = new StreamReader(_pipe);
+            while (await reader.ReadLineAsync() is { } line)
+                _lines.Enqueue(line);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _pipe.DisposeAsync();
+            await _read.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            File.WriteAllLines(Path.Combine(Artifacts, $"notifications-{_name}.ndjson"), Snapshot());
         }
     }
 
