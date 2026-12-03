@@ -28,16 +28,13 @@ internal class KomorebiClient
         var request = KomorebiRequest.FromArguments(arguments);
         using var deadline = new LinkedDeadline(cancellationToken, RequestTimeout, _time);
         var token = deadline.Token;
-        var exchange = Task.Run(() => Exchange(request, token), token);
         try
         {
-            return await exchange.WaitAsync(token).ConfigureAwait(false);
+            return await ExchangeAsync(request, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (token.IsCancellationRequested &&
-            ex is OperationCanceledException or ObjectDisposedException or SocketException)
+            ex is OperationCanceledException or SocketException)
         {
-            // The deadline is independent of worker admission and native socket cleanup.
-            _ = ObserveCompletionAsync(exchange);
             cancellationToken.ThrowIfCancellationRequested();
             throw new TimeoutException($"Komorebi {request.Type} timed out; its outcome is unknown.", ex);
         }
@@ -47,10 +44,7 @@ internal class KomorebiClient
         }
     }
 
-    private static async Task ObserveCompletionAsync(Task exchange) =>
-        await exchange.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-
-    private string Exchange(KomorebiRequest request, CancellationToken token)
+    private async Task<string> ExchangeAsync(KomorebiRequest request, CancellationToken token)
     {
         UnixDomainSocketEndPoint endpoint;
         try
@@ -62,18 +56,13 @@ internal class KomorebiClient
             throw new InvalidOperationException("The Komorebi command socket path exceeds the platform limit.", ex);
         }
 
-        // Windows AF_UNIX can lose the peer's end-of-stream signal after async
-        // connect or send. Use blocking calls on a worker and frame with LF.
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        using var abort = token.UnsafeRegister(static state =>
-            ThreadPool.UnsafeQueueUserWorkItem(static peer => peer.Close(0), (Socket)state!, preferLocal: false), socket);
-        token.ThrowIfCancellationRequested();
-        socket.Connect(endpoint);
-        var pending = request.Encode().Span;
+        await socket.ConnectAsync(endpoint, token).ConfigureAwait(false);
+        // Keep LF framing: Windows AF_UNIX reads can miss EOF on a half-close.
+        var pending = request.Encode();
         while (!pending.IsEmpty)
         {
-            token.ThrowIfCancellationRequested();
-            var sent = socket.Send(pending, SocketFlags.None);
+            var sent = await socket.SendAsync(pending, SocketFlags.None, token).ConfigureAwait(false);
             if (sent == 0)
                 throw new InvalidOperationException($"Komorebi closed the connection while sending {request.Type}.");
             pending = pending[sent..];
@@ -90,8 +79,7 @@ internal class KomorebiClient
         socket.Shutdown(SocketShutdown.Send);
         if (!request.ExpectsReply)
         {
-            Span<byte> responseByte = stackalloc byte[1];
-            var read = socket.Receive(responseByte, SocketFlags.None);
+            var read = await socket.ReceiveAsync(new byte[1].AsMemory(), SocketFlags.None, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (read != 0)
                 throw new InvalidOperationException($"Unexpected reply to Komorebi {request.Type}.");
@@ -99,10 +87,10 @@ internal class KomorebiClient
         }
 
         using var response = new MemoryStream();
-        Span<byte> buffer = stackalloc byte[4096];
+        var buffer = new byte[4096];
         int received;
-        while ((received = socket.Receive(buffer, SocketFlags.None)) != 0)
-            response.Write(buffer[..received]);
+        while ((received = await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, token).ConfigureAwait(false)) != 0)
+            response.Write(buffer, 0, received);
 
         token.ThrowIfCancellationRequested();
         if (response.Length == 0)

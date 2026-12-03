@@ -166,8 +166,9 @@ and API signatures at that boundary.
 
 Komorebi remains the external window manager. Desktop effects share a
 cancellable client but do not all share a queue. The client uses a fresh local
-socket connection for each newline-terminated request. It uses blocking socket
-I/O off the hook, with a deadline that ends the wait and aborts the connection.
+socket connection for each newline-terminated request. A single deadline covers
+the asynchronous connect, send, and receive operations. The newline lets Komorebi
+process the request even if its socket read misses EOF from the write-side shutdown.
 The keyboard command actor waits for EOF before dispatching its next command.
 EOF does not acknowledge a desktop effect, and the client does not replay
 commands with uncertain outcomes. The window rule service sends its
