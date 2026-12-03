@@ -93,7 +93,7 @@ internal static class Program
                     var random = new Random(int.Parse(Environment.GetEnvironmentVariable("PROBE_SEED") ?? "101"));
                     if (Investigation == "query")
                     {
-                        await VerifyIncompleteFrameControlAsync();
+                        await VerifyIncompleteFrameControlAsync(windows, notifications);
                         await StressQueriesAsync(notifications);
                         checks["Query stress"] = "2000/2000 direct queries returned valid state objects";
                     }
@@ -323,7 +323,8 @@ internal static class Program
         return Encoding.UTF8.GetString(response.GetBuffer(), 0, checked((int)response.Length));
     }
 
-    private static async Task VerifyIncompleteFrameControlAsync()
+    private static async Task VerifyIncompleteFrameControlAsync(
+        (nint First, nint Second) windows, Notifications notifications)
     {
         // With no LF or half-close, the server's line reader must not dispatch State.
         var unanswered = await ExchangeAsync("State", query: true, newline: false, halfClose: false,
@@ -334,6 +335,28 @@ internal static class Program
         var answered = await ExchangeAsync("State", query: true, newline: true, halfClose: false,
             trace: stage => Console.WriteLine($"::notice::Control LF only {DateTimeOffset.UtcNow:O} {stage}"));
         _ = KomorebiState.Parse(answered);
+
+        var from = GetForegroundWindow();
+        var to = Other(windows, from);
+        var direction = X(from) < X(to) ? "Right" : "Left";
+        Require(KomorebiState.Parse(answered).FocusedTile == from,
+            "The focus controls require Windows and Komorebi to agree on the starting window.");
+        var before = notifications.Count;
+
+        // This send returns EOF with zero bytes, just like a normally processed focus.
+        await ExchangeAsync("FocusWindow", direction, newline: false, halfClose: false);
+        var unchanged = KomorebiState.Parse(await ExchangeAsync("State", query: true, newline: true));
+        Require(GetForegroundWindow() == from && unchanged.FocusedTile == from &&
+            !notifications.SawFocusCommandSince(before),
+            "The unframed focus control unexpectedly applied a focus command.");
+
+        // Prove the direction and target are viable. LF is sufficient for processing on the same setup.
+        await ExchangeAsync("FocusWindow", direction, newline: true, halfClose: false);
+        WaitFor(() => GetForegroundWindow() == to && notifications.SawFocusCommandSince(before),
+            "The framed focus control did not apply the focus command.");
+        var result = "Both sockets returned EOF; only LF-framed focus reached Komorebi and changed Windows foreground.";
+        File.WriteAllText(Path.Combine(Artifacts, "focus-control.txt"), result);
+        Console.WriteLine($"::notice::Focus control: {result}");
     }
 
     private static async Task StressQueriesAsync(Notifications notifications)
@@ -453,6 +476,18 @@ internal static class Program
 
         internal int Count => _lines.Count;
         internal string[] Snapshot() => _lines.ToArray();
+
+        internal bool SawFocusCommandSince(int index)
+        {
+            foreach (var line in Snapshot().Skip(index))
+            {
+                using var notification = JsonDocument.Parse(line);
+                var evt = notification.RootElement.GetProperty("event");
+                if (evt.ValueKind == JsonValueKind.Object && evt.GetProperty("type").GetString() == "FocusWindow")
+                    return true;
+            }
+            return false;
+        }
 
         internal static async Task<Notifications> SubscribeAsync()
         {
