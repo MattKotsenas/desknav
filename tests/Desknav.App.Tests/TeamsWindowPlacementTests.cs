@@ -221,7 +221,7 @@ public sealed class TeamsWindowPlacementTests
     private static KomorebiEvent Focus(bool docked = false) =>
         new("FocusChange", Teams, Snapshot(Teams.Handle, docked));
 
-    private sealed class RecordingClient(bool holdMove = false) : KomorebiClient
+    private sealed class RecordingClient(bool holdMove = false) : KomorebiClient(TimeProvider.System)
     {
         internal string CurrentState { get; set; } = SnapshotJson(Teams.Handle);
         internal ConcurrentQueue<string> Commands { get; } = new();

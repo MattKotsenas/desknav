@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 using Akka.Actor;
 using Akka.Event;
 
@@ -17,21 +15,25 @@ internal sealed class TeamsCallActor : ReceiveActor
     private static readonly TimeSpan FocusPollInterval = TimeSpan.FromMilliseconds(25);
 
     private readonly ILoggingAdapter _log = Context.GetLogger();
-    private readonly Dictionary<string, CancellationTokenSource> _attempts = new();
+    private readonly Dictionary<string, LinkedDeadline> _attempts = new();
     private readonly CancellationToken _applicationStopping;
+    private readonly TimeProvider _time;
 
-    public TeamsCallActor(TeamsCallSurface surface, KeyboardDesktop desktop, CancellationToken applicationStopping)
-        : this(token => HangUpAsync(surface, token),
-            (entryWindow, token) => JoinAsync(surface, desktop, entryWindow, token), applicationStopping)
+    public TeamsCallActor(
+        TeamsCallSurface surface, KeyboardDesktop desktop, CancellationToken applicationStopping, TimeProvider time)
+        : this(token => HangUpAsync(surface, time, token),
+            (entryWindow, token) => JoinAsync(surface, desktop, entryWindow, time, token), applicationStopping, time)
     {
     }
 
     public TeamsCallActor(
         Func<CancellationToken, Task<string>> hangUp,
         Func<nint, CancellationToken, Task<string>> join,
-        CancellationToken applicationStopping)
+        CancellationToken applicationStopping,
+        TimeProvider time)
     {
         _applicationStopping = applicationStopping;
+        _time = time;
         Receive<KeyboardCommand.LeaveTeamsCall>(_ => Begin("hang-up", hangUp));
         Receive<KeyboardCommand.JoinTeamsCall>(command => Begin("join", token => join(command.EntryWindow, token)));
         Receive<Finished>(message =>
@@ -66,8 +68,7 @@ internal sealed class TeamsCallActor : ReceiveActor
             return;
         }
 
-        var attempt = CancellationTokenSource.CreateLinkedTokenSource(_applicationStopping);
-        attempt.CancelAfter(AttemptBudget);
+        var attempt = new LinkedDeadline(_applicationStopping, AttemptBudget, _time);
         _attempts.Add(action, attempt);
         var token = attempt.Token;
         // UIA may block synchronously. Keep the slot until the call actually
@@ -87,20 +88,20 @@ internal sealed class TeamsCallActor : ReceiveActor
         base.PostStop();
     }
 
-    private static async Task<string> HangUpAsync(TeamsCallSurface surface, CancellationToken token)
+    private static async Task<string> HangUpAsync(TeamsCallSurface surface, TimeProvider time, CancellationToken token)
     {
-        var clock = Stopwatch.StartNew();
+        var start = time.GetTimestamp();
         while (true)
         {
             var result = surface.TryHangUp(token);
-            if (result is HangUpResult.Invoked or HangUpResult.Ambiguous || clock.Elapsed >= RetryWindow)
+            if (result is HangUpResult.Invoked or HangUpResult.Ambiguous || time.GetElapsedTime(start) >= RetryWindow)
                 return result.ToString();
-            await Task.Delay(RetryInterval, token).ConfigureAwait(false);
+            await Task.Delay(RetryInterval, time, token).ConfigureAwait(false);
         }
     }
 
     private static async Task<string> JoinAsync(
-        TeamsCallSurface surface, KeyboardDesktop desktop, nint entryWindow, CancellationToken token)
+        TeamsCallSurface surface, KeyboardDesktop desktop, nint entryWindow, TimeProvider time, CancellationToken token)
     {
         switch (surface.InvokeJoinOrSelectCalendar(entryWindow, token))
         {
@@ -109,7 +110,7 @@ internal sealed class TeamsCallActor : ReceiveActor
             case TeamsJoinDecision.Refuse refusal:
                 return $"no action: {refusal.Reason}";
             case TeamsJoinDecision.UseCalendarSelection calendar:
-                return await JoinCalendarSelection(surface, desktop, calendar.Window, entryWindow, token)
+                return await JoinCalendarSelection(surface, desktop, calendar.Window, entryWindow, time, token)
                     .ConfigureAwait(false);
             default:
                 throw new InvalidOperationException("Unknown Teams join result.");
@@ -118,9 +119,8 @@ internal sealed class TeamsCallActor : ReceiveActor
 
     internal static async Task<string> JoinCalendarSelection(
         TeamsCallSurface surface, KeyboardDesktop desktop, TeamsJoinWindow calendar,
-        nint entryWindow, CancellationToken token)
+        nint entryWindow, TimeProvider time, CancellationToken token)
     {
-        var time = TimeProvider.System;
         long? requestedAt = null;
         var foreground = desktop.ForegroundHandle();
         if (foreground != calendar.Handle)

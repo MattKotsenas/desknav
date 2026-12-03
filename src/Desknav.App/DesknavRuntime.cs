@@ -31,19 +31,21 @@ internal static class DesknavRuntime
             .ConfigureServices(
                 services =>
                 {
+#pragma warning disable RS0030 // Bind the production clock at the composition root.
+                    services.AddSingleton(TimeProvider.System);
+#pragma warning restore RS0030
                     services.AddSingleton<KeyboardDesktop>();
                     services.AddSingleton<TeamsCallSurface>();
                     services.AddSingleton<KomorebiClient>();
-                    services.AddSingleton(provider => new KomorebiEventReader(
-                        provider.GetRequiredService<KomorebiClient>(),
-                        provider.GetRequiredService<ILogger<KomorebiEventReader>>()));
+                    services.AddSingleton<KomorebiEventReader>();
                     services.AddSingleton<LocalDesktopActions>();
                     services.AddSingleton<WindowModeBorder>();
                     services.AddSingleton<SweepFocusGate>();
                     services.AddSingleton(provider => new WindowReacquisition(
                         provider.GetRequiredService<KomorebiClient>(),
                         provider.GetRequiredService<ILogger<WindowReacquisition>>(),
-                        provider.GetRequiredService<SweepFocusGate>()));
+                        provider.GetRequiredService<SweepFocusGate>(),
+                        provider.GetRequiredService<TimeProvider>()));
                     services.AddSingleton<KeyboardHintPublication>();
 
                     services.AddSingleton(dispatcher);

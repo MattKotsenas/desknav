@@ -16,7 +16,7 @@ public sealed class KomorebiWindowRulesTests
         var token = deadline.Token;
         var client = new RecordingClient();
         var desktop = new TestDesktop { Foreground = 42 };
-        var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance);
+        var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance, TimeProvider.System);
         using var service = new KomorebiWindowRules(
             reader, client, desktop, TimeProvider.System, NullLogger<KomorebiWindowRules>.Instance);
 
@@ -73,7 +73,7 @@ public sealed class KomorebiWindowRulesTests
     private static string SerenaShow(int handle) =>
         $$"""{"event":{"type":"Show","content":["ObjectShow",{"hwnd":{{handle}},"exe":"python.exe","title":"Serena Dashboard"}] } }""";
 
-    private sealed class RecordingClient : KomorebiClient
+    private sealed class RecordingClient() : KomorebiClient(TimeProvider.System)
     {
         internal Channel<string[]> Commands { get; } = Channel.CreateUnbounded<string[]>();
 

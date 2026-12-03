@@ -42,7 +42,7 @@ public sealed class DesktopKomorebiTests
             ArgumentList = { "--clean-state" },
         }) ?? throw new InvalidOperationException("Could not start the isolated Komorebi.");
 
-        var client = new KomorebiClient();
+        var client = new KomorebiClient(TimeProvider.System);
         try
         {
             // Startup can take several seconds on the hosted desktop.
@@ -63,7 +63,7 @@ public sealed class DesktopKomorebiTests
             Assert.NotEmpty(KomorebiState.Parse(state).MonitorBounds);
 
             var events = Channel.CreateUnbounded<KomorebiEvent>();
-            var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance);
+            var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance, TimeProvider.System);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
             var reading = reader.RunAsync((notification, _) =>
             {
@@ -75,7 +75,7 @@ public sealed class DesktopKomorebiTests
                 var seeded = await events.Reader.ReadAsync(token);
                 Assert.NotEmpty(Assert.IsType<KomorebiState>(seeded.State).MonitorBounds);
 
-                using var border = new WindowModeBorder(client, NullLogger<WindowModeBorder>.Instance);
+                using var border = new WindowModeBorder(client, NullLogger<WindowModeBorder>.Instance, TimeProvider.System);
                 await border.StartAsync(token);
                 try
                 {

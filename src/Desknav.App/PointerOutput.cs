@@ -108,7 +108,7 @@ internal sealed class PointerOutput(
             }
 
             if (needsTick && CanContinue(state))
-                await Task.Delay(MotionInterval, stoppingToken).ConfigureAwait(false);
+                await Task.Delay(MotionInterval, clock, stoppingToken).ConfigureAwait(false);
             else if (ReferenceEquals(state, Volatile.Read(ref _state)))
                 await _wake.Reader.WaitToReadAsync(stoppingToken).ConfigureAwait(false);
         }

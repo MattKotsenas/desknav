@@ -27,6 +27,10 @@ if (options.ShowHelp)
     return 0;
 }
 
+#pragma warning disable RS0030 // TargetDump is a separate executable with its own composition root.
+var time = TimeProvider.System;
+#pragma warning restore RS0030
+
 var scanner = new WindowsTargetScanner();
 UiAutomationCapture capture;
 if (options.WindowHandle is { } windowHandle)
@@ -37,7 +41,7 @@ if (options.WindowHandle is { } windowHandle)
 }
 else
 {
-    await Task.Delay(options.Delay, cancellation.Token);
+    await Task.Delay(options.Delay, time, cancellation.Token);
     capture = await scanner.CaptureForegroundWindowAsync(
         cancellation.Token);
 }

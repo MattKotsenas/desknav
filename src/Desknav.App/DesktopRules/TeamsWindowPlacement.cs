@@ -107,8 +107,7 @@ internal sealed class TeamsWindowPlacement(
                 await client.RunAsync(token, "move-to-monitor", "1");
 
                 // The CLI confirms delivery to the socket, not execution by the window manager.
-                using var confirmation = CancellationTokenSource.CreateLinkedTokenSource(token);
-                confirmation.CancelAfter(MoveConfirmationTimeout);
+                using var confirmation = new LinkedDeadline(token, MoveConfirmationTimeout, time);
                 var moved = await moveConfirmed.WaitAsync(confirmation.Token);
                 if (UniqueExternalBounds(moved) != target ||
                     !await WaitForPhysicalMove(handle, target, confirmation.Token))
@@ -144,7 +143,7 @@ internal sealed class TeamsWindowPlacement(
             if (desktop.WindowMonitorBounds(handle) == target)
                 return true;
 
-            await Task.Delay(TimeSpan.FromMilliseconds(25), token);
+            await Task.Delay(TimeSpan.FromMilliseconds(25), time, token);
         }
 
         return false;

@@ -1,0 +1,11 @@
+P:System.TimeProvider.System;Inject a TimeProvider. Use the system clock only at the composition root.
+P:System.DateTime.Now;Use the injected TimeProvider for wall-clock time.
+P:System.DateTime.UtcNow;Use the injected TimeProvider for wall-clock time.
+P:System.DateTimeOffset.Now;Use the injected TimeProvider for wall-clock time.
+P:System.DateTimeOffset.UtcNow;Use the injected TimeProvider for wall-clock time.
+M:System.Threading.Thread.Sleep(System.Int32);Use a cancellable delay with the injected TimeProvider.
+M:System.Threading.Thread.Sleep(System.TimeSpan);Use a cancellable delay with the injected TimeProvider.
+M:System.Threading.Tasks.Task.Delay(System.Int32);Use Task.Delay with the injected TimeProvider.
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Use Task.Delay with the injected TimeProvider.
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Use Task.Delay with the injected TimeProvider.
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Use Task.Delay with the injected TimeProvider.

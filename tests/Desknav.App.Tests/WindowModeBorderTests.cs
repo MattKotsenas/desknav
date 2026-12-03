@@ -180,7 +180,7 @@ public sealed class WindowModeBorderTests
     }
 
     private static WindowModeBorder CreateBorder(RecordingClient client) =>
-        new(client, NullLogger<WindowModeBorder>.Instance);
+        new(client, NullLogger<WindowModeBorder>.Instance, TimeProvider.System);
 
     private static CancellationTokenSource CreateDeadline()
     {
@@ -208,7 +208,7 @@ public sealed class WindowModeBorderTests
 
     internal sealed class RecordingClient(
         Func<string, CancellationToken, Task>? onCommand = null,
-        Func<bool>? precedingPaintFinished = null) : KomorebiClient
+        Func<bool>? precedingPaintFinished = null) : KomorebiClient(TimeProvider.System)
     {
         public Channel<(string[] Arguments, bool PrecedingPaintFinished)> Commands { get; } =
             Channel.CreateUnbounded<(string[], bool)>();
