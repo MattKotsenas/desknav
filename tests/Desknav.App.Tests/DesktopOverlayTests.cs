@@ -65,14 +65,18 @@ public sealed partial class DesktopOverlayTests(ITestOutputHelper output)
     private static Task<T> ReadDesktopAsync<T>(Func<T> query, CancellationToken cancellationToken) =>
         Task.Run(query, cancellationToken).WaitAsync(ObservationTimeout, cancellationToken);
 
-    private static Process Start(
-        string project, string? argument = null, bool reportKeys = false)
+    private static string DesktopExecutable(string project)
     {
         // UseArtifactsOutput puts each project in a sibling folder with the same configuration pivot.
         var testOutput = new DirectoryInfo(AppContext.BaseDirectory);
-        var executable = Path.Combine(
-            testOutput.Parent!.Parent!.FullName, project, testOutput.Name, $"{project}.exe");
+        return Path.Combine(testOutput.Parent!.Parent!.FullName, project, testOutput.Name, $"{project}.exe");
+    }
 
+    private static Process Start(string project, string? argument = null, bool reportKeys = false) =>
+        StartExecutable(DesktopExecutable(project), argument, reportKeys);
+
+    private static Process StartExecutable(string executable, string? argument, bool reportKeys)
+    {
         Assert.True(File.Exists(executable), $"Build the desktop smoke dependencies: {executable}");
         var start = new ProcessStartInfo(executable)
         {
@@ -93,7 +97,7 @@ public sealed partial class DesktopOverlayTests(ITestOutputHelper output)
         }
 
         return Process.Start(start)
-            ?? throw new InvalidOperationException($"Could not start {project}.");
+            ?? throw new InvalidOperationException($"Could not start {executable}.");
     }
 
     private static async Task StopAsync(Process process)
