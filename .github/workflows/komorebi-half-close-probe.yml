@@ -1,0 +1,69 @@
+name: Diagnose Windows AF_UNIX half-close
+on:
+  push:
+    branches: [feature/komorebi-half-close-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2]
+        framing: [async-receive]
+        case: [wire, query, mixed-focus]
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install pinned Komorebi
+        if: matrix.case != 'wire'
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP/komorebi.zip"
+          Invoke-WebRequest 'https://github.com/LGUG2Z/komorebi/releases/download/v0.1.41/komorebi-0.1.41-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '838b1cbe551dbfada306a91e23fd536f8cea059ff619ad98495379e5228055b9') {
+            throw 'The Komorebi archive did not match its pinned SHA-256.'
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
+      - name: Test peer EOF and native Winsock without Komorebi
+        if: matrix.case == 'wire'
+        env:
+          PROBE_CASE: wire
+        run: dotnet run --configuration Release --project eng/probes/KomorebiCommands
+      - name: Compare async receive against live Komorebi
+        if: matrix.case != 'wire'
+        env:
+          PROBE_SEED: 10${{ matrix.trial }}
+          PROBE_FRAMING: ${{ matrix.framing }}
+          PROBE_CASE: ${{ matrix.case }}
+        shell: pwsh
+        run: |
+          $cli = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Select-Object -First 1
+          $env:PATH = "$($cli.DirectoryName);$env:PATH"
+          dotnet run --configuration Release --project eng/probes/KomorebiCommands -- $cli.DirectoryName
+      - name: Capture Komorebi failure diagnostics
+        if: failure() && matrix.case != 'wire'
+        shell: pwsh
+        run: |
+          $logs = Get-ChildItem $env:TEMP -Filter 'komorebi_plaintext.log*' | Sort-Object LastWriteTime
+          foreach ($log in $logs) {
+            Copy-Item $log.FullName artifacts/komorebi-command-probe/
+            $tail = Get-Content $log.FullName -Tail 30
+            $relevant = Select-String -Path $log.FullName -Pattern 'could not acquire window manager lock|ERROR|replying to state|replying to global state|AddSubscriberPipe' |
+              Select-Object -Last 8 -ExpandProperty Line
+            foreach ($line in (($tail | Select-Object -Last 4) + $relevant | Select-Object -Unique)) {
+              $escaped = ($line -replace '\x1b\[[0-9;]*m', '').Replace('%', '%25')
+              Write-Output "::notice::$escaped"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: komorebi-command-probe-${{ matrix.case }}-${{ matrix.framing }}-${{ matrix.trial }}
+          path: artifacts/komorebi-command-probe/

@@ -16,8 +16,9 @@ internal static class Program
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "komorebi", "komorebi.sock"));
     private static readonly string Investigation = Environment.GetEnvironmentVariable("PROBE_CASE") ?? "baseline";
     private static readonly string Framing = Environment.GetEnvironmentVariable("PROBE_FRAMING") ?? "eof";
-    private static readonly bool EndWithNewline = Framing is "newline" or "blocking-newline";
-    private static readonly bool BlockingSocket = Framing == "blocking-newline";
+    private static readonly bool EndWithNewline = Framing is "newline" or "blocking-newline" or "async-receive";
+    private static readonly bool BlockingSocket = Framing is "blocking-newline" or "async-receive";
+    private static readonly bool BlockingReceive = Framing == "blocking-newline";
     private static readonly TimeSpan ObservationTimeout = TimeSpan.FromSeconds(3);
     private static readonly string Artifacts = Path.Combine("artifacts", "komorebi-command-probe");
 
@@ -318,7 +319,7 @@ internal static class Program
         if (!query)
         {
             var single = new byte[1];
-            var count = BlockingSocket
+            var count = BlockingReceive
                 ? socket.Receive(single)
                 : await socket.ReceiveAsync(single.AsMemory(), SocketFlags.None, deadline.Token);
             Require(count == 0, $"Unexpected reply to {type}.");
@@ -330,7 +331,7 @@ internal static class Program
         using var response = new MemoryStream();
         var buffer = new byte[4096];
         int received;
-        while ((received = BlockingSocket
+        while ((received = BlockingReceive
             ? socket.Receive(buffer)
             : await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, deadline.Token)) != 0)
         {
