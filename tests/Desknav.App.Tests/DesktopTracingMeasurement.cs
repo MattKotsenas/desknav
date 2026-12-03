@@ -3,8 +3,6 @@ using System.IO;
 using System.Text.Json;
 using System.Windows.Threading;
 
-using Desknav.App.Diagnostics;
-
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -32,19 +30,12 @@ public sealed partial class DesktopOverlayTests
             var window = fixture.MainWindowHandle;
             Assert.NotEqual(nint.Zero, window);
             Assert.Equal($"{window.ToInt64()} {fixture.Id}", ready);
-            await using var receiver = new DesktopTraceReceiver();
-
-            // Run both modes in each position once.
-            foreach (var trace in new[] { false, true, true, false })
+            // The workflow alternates the two builds on the same desktop.
             {
                 using var host = DesknavRuntime
-                    .CreateHostBuilder(trace ? ["--trace"] : [], Dispatcher.CurrentDispatcher)
+                    .CreateHostBuilder([], Dispatcher.CurrentDispatcher)
                     .ConfigureServices((_, services) =>
-                    {
-                        services.AddSingleton<KeyboardDesktop>(new RecordingKeyboardDesktop());
-                        if (trace)
-                            services.AddSingleton(_ => new TraceCapture(receiver.Configure));
-                    })
+                        services.AddSingleton<KeyboardDesktop>(new RecordingKeyboardDesktop()))
                     .Build();
                 await host.StartAsync(token);
                 try
@@ -89,7 +80,7 @@ public sealed partial class DesktopOverlayTests
                     Array.Sort(samples);
                     double? Percentile(double fraction) => count == 0 ? null :
                         Math.Round(samples[(int)Math.Ceiling(count * fraction) - 1], 1);
-                    results.Add(new { Trace = trace, Rate = rate, ActualRate = Math.Round(count / elapsed.TotalSeconds, 1),
+                    results.Add(new { Build = Environment.GetEnvironmentVariable("DESKNAV_MEASUREMENT_BUILD"), Rate = rate, ActualRate = Math.Round(count / elapsed.TotalSeconds, 1),
                         Count = count, Seconds = Math.Round(elapsed.TotalSeconds, 2), CpuMs = cpuMs,
                         MedianUs = Percentile(.50), P95Us = Percentile(.95), P99Us = Percentile(.99) });
                 }
