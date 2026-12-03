@@ -22,6 +22,9 @@ indent_size = 2
 # C# files
 [*.cs]
 
+# Enforce banned APIs on project files, not on source generator output.
+dotnet_diagnostic.RS0030.severity = error
+
 #### Core EditorConfig Options ####
 
 # Indentation and spacing
@@ -386,7 +389,3 @@ dotnet_naming_style.s_camelcase.required_prefix = s_
 dotnet_naming_style.s_camelcase.required_suffix =
 dotnet_naming_style.s_camelcase.word_separator =
 dotnet_naming_style.s_camelcase.capitalization = camel_case
-
-# Require source generation where the SDK offers a LibraryImport migration.
-[src/Desknav.App/**.cs]
-dotnet_diagnostic.SYSLIB1054.severity = error

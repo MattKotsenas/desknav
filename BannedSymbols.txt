@@ -1,0 +1,1 @@
+T:System.Runtime.InteropServices.DllImportAttribute;Use LibraryImport or CsWin32 instead of handwritten P/Invoke declarations.
