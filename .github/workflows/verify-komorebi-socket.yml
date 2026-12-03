@@ -15,6 +15,10 @@ concurrency:
 jobs:
   verify:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
@@ -92,7 +96,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-smoke
+          name: desktop-smoke-${{ matrix.runner }}
           path: |
             artifacts/desktop-smoke/results.xml
             artifacts/desktop-smoke/*.png

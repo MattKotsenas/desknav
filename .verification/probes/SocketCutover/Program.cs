@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text.Json;
 using System.Runtime.InteropServices;
 using Desknav.App.DesktopRules;
 
@@ -60,19 +63,54 @@ internal static partial class Program
             await Observe(() => Left(first) != 100 && Left(second) != 650 && Left(first) != Left(second),
                 "Fixtures weren't tiled side by side.", token);
 
+            var pipeName = $"desknav-cutover-probe-{Guid.NewGuid():N}";
+            await using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.In, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await client.RunAsync(token, "subscribe-pipe", pipeName);
+            await pipe.WaitForConnectionAsync(token);
+            using var lines = new StreamReader(pipe);
+            var seed = await lines.ReadLineAsync(token);
+            Expect(seed is not null && seed.Contains("AddSubscriberPipe", StringComparison.Ordinal), "Did not receive the subscription seed.");
+            using var stopEvents = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var events = new ConcurrentQueue<string>();
+            var reading = ReadEvents(lines, events, stopEvents.Token);
+            try
+            {
             for (var i = 0; i < 24; i++)
             {
                 var from = GetForegroundWindow();
                 Expect(from == first || from == second, "An unrelated window took focus.");
                 var target = from == first ? second : first;
                 var wasLeft = Left(target) < Left(from);
+                var before = $"source 0x{from:X} x={Left(from)}, target 0x{target:X} x={Left(target)}";
+                var prior = events.Count;
                 await client.RunAsync(token, "focus", wasLeft ? "left" : "right");
                 await client.RunAsync(token, "move", wasLeft ? "right" : "left");
-                await Observe(() => GetForegroundWindow() == target &&
-                    (wasLeft ? Left(target) > Left(from) : Left(target) < Left(from)),
-                    $"Rapid focus/move pair {i + 1} did not apply.", token);
+                try
+                {
+                    await Observe(() => GetForegroundWindow() == target &&
+                        (wasLeft ? Left(target) > Left(from) : Left(target) < Left(from)),
+                        $"Rapid focus/move pair {i + 1} did not apply.", token);
+                }
+                catch (TimeoutException)
+                {
+                    var snapshot = KomorebiState.Parse(await client.RunAsync(token, "state"));
+                    Console.WriteLine($"::notice::Pair {i + 1} before: {before}; after: x={Left(from)}/{Left(target)}, Windows foreground 0x{GetForegroundWindow():X}, Komorebi tile 0x{snapshot.FocusedTile:X}.");
+                    var tail = string.Join(" | ", events.ToArray().Skip(Math.Max(0, prior - 5)).TakeLast(20));
+                    Console.WriteLine($"::notice::Command and focus events around miss: {tail}");
+                    throw;
+                }
             }
             Console.WriteLine("::notice::Production socket client, no CLI: 24/24 rapid focus/move pairs changed focus and swapped fixture tiles.");
+            }
+            finally
+            {
+                await stopEvents.CancelAsync();
+                try { await reading; }
+                catch (OperationCanceledException) when (stopEvents.IsCancellationRequested) { }
+                await pipe.DisposeAsync();
+                await client.RunAsync(token, "unsubscribe-pipe", pipeName);
+            }
         }
         finally
         {
@@ -98,6 +136,23 @@ internal static partial class Program
         finally
         {
             await StopManager(restarted);
+        }
+    }
+
+    private static async Task ReadEvents(StreamReader reader, ConcurrentQueue<string> events, CancellationToken token)
+    {
+        while (await reader.ReadLineAsync(token) is { } line)
+        {
+            using var json = JsonDocument.Parse(line);
+            var message = json.RootElement.GetProperty("event");
+            if (message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("type", out var type) ||
+                type.GetString() is not ("FocusWindow" or "MoveWindow" or "FocusChange" or "Show" or "Destroy"))
+                continue;
+            var state = KomorebiState.Parse(json.RootElement.GetProperty("state"));
+            var direction = message.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String
+                ? content.GetString()
+                : null;
+            events.Enqueue($"{type.GetString()} {direction} tile=0x{state.FocusedTile:X}");
         }
     }
 
