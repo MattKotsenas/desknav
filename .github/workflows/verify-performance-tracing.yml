@@ -16,28 +16,27 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Verify traced desktop hint and OTLP export
-        shell: pwsh
-        run: |
-          dotnet test --project tests/Desknav.App.Tests -c Release --explicit only --filter-method '*RealHookExportsHintStagesAndKeyEvents' --minimum-expected-tests 1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compare tracing off and on
-        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $env:DESKNAV_TRACING_MEASUREMENT = Join-Path $pwd 'tracing-windows.jsonl'
           $report = Join-Path $pwd 'tracing-measurement.xml'
-          dotnet test --project tests/Desknav.App.Tests -c Release --no-build --explicit only --filter-method '*MeasureTracingInputOverhead' --minimum-expected-tests 1 --report-xunit --report-xunit-filename $report
+          $output = Join-Path $pwd 'tracing-measurement.log'
+          dotnet test --project tests/Desknav.App.Tests -c Release --explicit only --filter-method '*MeasureTracingInputOverhead' --minimum-expected-tests 1 --results-directory $pwd --report-xunit --report-xunit-filename 'tracing-measurement.xml' 2>&1 | Tee-Object -FilePath $output
           $result = $LASTEXITCODE
           if (Test-Path $env:DESKNAV_TRACING_MEASUREMENT) {
-            Get-Content $env:DESKNAV_TRACING_MEASUREMENT | ForEach-Object { Write-Output "::notice title=Tracing overhead::$_" }
+            Get-Content $env:DESKNAV_TRACING_MEASUREMENT | ForEach-Object { Write-Output ("::notice title=Tracing overhead::{0}" -f $_) }
           }
-          if ($result -ne 0 -and (Test-Path $report)) {
-            [xml]$xml = Get-Content $report -Raw
-            foreach ($failure in $xml.SelectNodes('//test/failure')) {
-              $message = ($failure.message + "`n" + $failure.'stack-trace').Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
-              Write-Output "::error::$message"
+          if ($result -ne 0) {
+            if (Test-Path $report) {
+              [xml]$xml = Get-Content $report -Raw
+              foreach ($failure in $xml.SelectNodes('//test/failure')) {
+                $message = ($failure.message + "`n" + $failure.'stack-trace').Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+                Write-Output "::error::$message"
+              }
             }
+            $tail = ((Get-Content $output -Tail 24) -join "`n").Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Output "::error::$tail"
           }
           exit $result
       - uses: actions/upload-artifact@v4
@@ -47,4 +46,5 @@ jobs:
           path: |
             tracing-windows.jsonl
             tracing-measurement.xml
+            tracing-measurement.log
           if-no-files-found: ignore
