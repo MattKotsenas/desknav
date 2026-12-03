@@ -9,18 +9,19 @@ internal sealed record KomorebiRequest(string Type, object? Content = null, bool
 {
     internal static KomorebiRequest FromArguments(string[] arguments) => arguments switch
     {
-        ["focus", var direction] => new("FocusWindow", Variant(direction)),
-        ["move", var direction] => new("MoveWindow", Variant(direction)),
-        ["stack", var direction] => new("StackWindow", Variant(direction)),
-        ["cycle-focus", var direction] => new("CycleFocusWindow", Variant(direction)),
-        ["cycle-stack", var direction] => new("CycleStack", Variant(direction)),
+        ["focus", var direction] => new("FocusWindow", Direction(direction)),
+        ["move", var direction] => new("MoveWindow", Direction(direction)),
+        ["stack", var direction] => new("StackWindow", Direction(direction)),
+        ["cycle-focus", var direction] => new("CycleFocusWindow", Variant(direction, "next", "previous")),
+        ["cycle-stack", var direction] => new("CycleStack", Variant(direction, "next", "previous")),
         ["unstack"] => new("UnstackWindow"),
         ["focus-last-workspace"] => new("FocusLastWorkspace"),
         ["focus-workspaces", var index] => new("FocusWorkspaceNumbers", Number(index)),
         ["move-to-workspace", var index] => new("MoveContainerToWorkspaceNumber", Number(index)),
         ["move-to-monitor", var index] => new("MoveContainerToMonitorNumber", Number(index)),
-        ["resize-axis", var axis, var sizing] => new("ResizeWindowAxis", new object[] { Variant(axis), Variant(sizing) }),
-        ["flip-layout", var axis] => new("FlipLayout", Variant(axis)),
+        ["resize-axis", var axis, var sizing] =>
+            new("ResizeWindowAxis", new object[] { Axis(axis), Variant(sizing, "increase", "decrease") }),
+        ["flip-layout", var axis] => new("FlipLayout", Axis(axis)),
         ["manage"] => new("ManageFocusedWindow"),
         ["promote"] => new("Promote"),
         ["retile"] => new("Retile"),
@@ -28,7 +29,10 @@ internal sealed record KomorebiRequest(string Type, object? Content = null, bool
         ["toggle-monocle"] => new("ToggleMonocle"),
         ["toggle-pause"] => new("TogglePause"),
         ["border-colour", var r, var g, var b, "--window-kind", var kind] =>
-            new("BorderColour", new object[] { Variant(kind), Number(r), Number(g), Number(b) }),
+            new("BorderColour", new object[]
+            {
+                Variant(kind, "single", "stack", "monocle", "floating"), Number(r), Number(g), Number(b),
+            }),
         ["state"] => new("State", ExpectsReply: true),
         ["global-state"] => new("GlobalState", ExpectsReply: true),
         ["subscribe-pipe", var name] => new("AddSubscriberPipe", name),
@@ -79,5 +83,12 @@ internal sealed record KomorebiRequest(string Type, object? Content = null, bool
 
     private static uint Number(string text) => uint.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture);
 
-    private static string Variant(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+    private static string Direction(string text) => Variant(text, "left", "right", "up", "down");
+
+    private static string Axis(string text) => Variant(text, "horizontal", "vertical");
+
+    private static string Variant(string text, params string[] choices) =>
+        choices.Contains(text, StringComparer.Ordinal)
+            ? char.ToUpperInvariant(text[0]) + text[1..]
+            : throw new ArgumentException($"Unknown Komorebi variant: {text}.", nameof(text));
 }

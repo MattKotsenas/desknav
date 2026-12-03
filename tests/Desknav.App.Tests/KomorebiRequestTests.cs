@@ -46,6 +46,9 @@ public sealed class KomorebiRequestTests
     [InlineData("unknown")]
     [InlineData("move")]
     [InlineData("state extra")]
-    public void RejectsUnsupportedRequestShapes(string command) =>
+    [InlineData("focus ")]
+    [InlineData("focus next")]
+    [InlineData("resize-axis horizontal up")]
+    public void RejectsUnsupportedRequests(string command) =>
         Assert.Throws<ArgumentException>(() => KomorebiRequest.FromArguments(command.Split(' ')));
 }
