@@ -86,7 +86,7 @@ jobs:
           }
 
       - name: Verify rapid focus and move through the production client
-        run: dotnet run --project eng/probes/SocketCutover -c Release
+        run: dotnet run --project .verification/probes/SocketCutover -c Release
 
       - name: Upload desktop smoke evidence
         if: ${{ !cancelled() }}
