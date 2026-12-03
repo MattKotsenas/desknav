@@ -54,12 +54,35 @@ jobs:
             $report = 'artifacts/desktop-smoke/results.xml'
             if (Test-Path $report) {
               $tests = [xml](Get-Content $report -Raw)
-              foreach ($message in $tests.SelectNodes('//test/failure/message')) {
-                $escaped = $message.InnerText.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              foreach ($failure in $tests.SelectNodes('//test/failure')) {
+                $test = $failure.ParentNode.GetAttribute('name')
+                $diagnostic = "$test`n$($failure.message)`n$($failure.'stack-trace')"
+                $escaped = $diagnostic.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
                 Write-Output "::error::$escaped"
               }
             }
             exit $result
+          }
+
+      - name: Summarize the live Komorebi test
+        if: always()
+        shell: pwsh
+        run: |
+          $path = 'artifacts/desktop-smoke/results.xml'
+          if (Test-Path $path) {
+            $report = [xml](Get-Content $path -Raw)
+            $node = $report.SelectSingleNode("//test[contains(@name, 'ReadsLiveKomorebiStateAndEventsAndRestoresBorderColours')]")
+            if ($node) {
+              Write-Output "::notice::Live Komorebi smoke result: $($node.GetAttribute('result'))"
+            }
+          }
+          if ('${{ job.status }}' -eq 'failure') {
+            Get-ChildItem $env:TEMP -Filter 'komorebi_plaintext.log*' | ForEach-Object {
+              Get-Content $_ -Tail 8 | ForEach-Object {
+                $escaped = ($_ -replace '\x1b\[[0-9;]*m','').Replace('%','%25')
+                Write-Output "::notice::$escaped"
+              }
+            }
           }
 
       - name: Upload desktop smoke evidence
