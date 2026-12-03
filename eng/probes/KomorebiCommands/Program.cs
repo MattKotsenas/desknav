@@ -84,6 +84,11 @@ internal static class Program
                 try
                 {
                     await ArrangeAsync(windows);
+                    if (Investigation == "tail")
+                    {
+                        await CompareLfTailsAsync();
+                        return;
+                    }
                     await using var notifications = await Notifications.SubscribeAsync();
                     await VerifyQueriesAsync(windows);
                     checks["Socket queries and pipe seed"] = "Both queries match CLI observables; direct subscription delivered state";
@@ -279,11 +284,13 @@ internal static class Program
 
     private static async Task<string> ExchangeAsync(
         string type, string? content = null, bool waitForEof = true, bool query = false,
-        bool? newline = null, bool halfClose = true, Action<string>? trace = null)
+        bool? newline = null, bool halfClose = true, Action<string>? trace = null, bool? blocking = null)
     {
+        var blockingWrite = blocking ?? BlockingSocket;
+        var blockingRead = blocking ?? BlockingReceive;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        if (BlockingSocket)
+        if (blockingWrite)
         {
             socket.SendTimeout = 2000;
             socket.ReceiveTimeout = 2000;
@@ -300,7 +307,7 @@ internal static class Program
         var message = Encoding.UTF8.GetBytes((newline ?? EndWithNewline) ? json + "\n" : json);
         for (var sent = 0; sent < message.Length;)
         {
-            var count = BlockingSocket
+            var count = blockingWrite
                 ? socket.Send(message.AsSpan(sent), SocketFlags.None)
                 : await socket.SendAsync(message.AsMemory(sent), SocketFlags.None, deadline.Token);
             Require(count != 0, "Socket closed while sending a command.");
@@ -319,7 +326,7 @@ internal static class Program
         if (!query)
         {
             var single = new byte[1];
-            var count = BlockingReceive
+            var count = blockingRead
                 ? socket.Receive(single)
                 : await socket.ReceiveAsync(single.AsMemory(), SocketFlags.None, deadline.Token);
             Require(count == 0, $"Unexpected reply to {type}.");
@@ -331,7 +338,7 @@ internal static class Program
         using var response = new MemoryStream();
         var buffer = new byte[4096];
         int received;
-        while ((received = BlockingReceive
+        while ((received = blockingRead
             ? socket.Receive(buffer)
             : await socket.ReceiveAsync(buffer.AsMemory(), SocketFlags.None, deadline.Token)) != 0)
         {
@@ -341,6 +348,51 @@ internal static class Program
         }
         trace?.Invoke($"EOF after {response.Length} bytes");
         return Encoding.UTF8.GetString(response.GetBuffer(), 0, checked((int)response.Length));
+    }
+
+    private static async Task CompareLfTailsAsync()
+    {
+        const int pairs = 8000;
+        var random = new Random(int.Parse(Environment.GetEnvironmentVariable("PROBE_SEED") ?? "101"));
+        var times = new[] { new List<(double First, double Eof)>(), new List<(double First, double Eof)>() };
+        var errors = new[] { new List<string>(), new List<string>() };
+        for (var i = 0; i < pairs; i++)
+        {
+            var first = random.Next(2);
+            foreach (var mode in new[] { first, 1 - first })
+            {
+                var start = Stopwatch.GetTimestamp();
+                double firstByte = -1;
+                try
+                {
+                    var state = await ExchangeAsync("State", query: true, newline: true,
+                        trace: stage =>
+                        {
+                            if (stage.StartsWith("first data", StringComparison.Ordinal))
+                                firstByte = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                        }, blocking: mode == 0);
+                    var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                    Require(KomorebiState.Parse(state).MonitorBounds.Count > 0,
+                        "Query did not contain monitor state.");
+                    times[mode].Add((firstByte, elapsed));
+                }
+                catch (Exception ex)
+                {
+                    errors[mode].Add($"{ex.GetType().Name}: {ex.Message}");
+                }
+            }
+        }
+
+        for (var mode = 0; mode < times.Length; mode++)
+        {
+            var results = times[mode];
+            var ordered = results.Select(x => x.Eof).Order().ToArray();
+            Console.WriteLine($"::notice::{(mode == 0 ? "Blocking" : "Async")}: {results.Count}/{pairs} valid queries; " +
+                $"first reply max {results.Max(x => x.First):F2} ms, EOF p99.9 {ordered[(int)(ordered.Length * .999)]:F2} ms; " +
+                $"EOF >250ms {results.Count(x => x.Eof > 250)}, first reply to EOF >250ms {results.Count(x => x.Eof - x.First > 250)}; " +
+                $"EOF max {ordered[^1]:F2} ms; first error {errors[mode].FirstOrDefault() ?? "none"}");
+        }
+        Require(errors.All(list => list.Count == 0), "At least one LF-framed state exchange failed.");
     }
 
     private static async Task VerifyIncompleteFrameControlAsync(

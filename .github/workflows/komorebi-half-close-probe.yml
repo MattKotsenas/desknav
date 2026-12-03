@@ -2,6 +2,10 @@ name: Diagnose Windows AF_UNIX half-close
 on:
   push:
     branches: [feature/komorebi-half-close-probe]
+    paths:
+      - .verification/af-unix-eof.cpp
+      - eng/probes/KomorebiCommands/WireProbe.cs
+      - eng/probes/KomorebiCommands/NativeWire.cs
 permissions:
   contents: read
 jobs:
