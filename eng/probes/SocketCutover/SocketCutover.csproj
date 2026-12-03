@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../src/Desknav.App/LinkedDeadline.cs" Link="LinkedDeadline.cs" />
+    <Compile Include="../../../src/Desknav.App/DesktopRules/KomorebiClient.cs" Link="KomorebiClient.cs" />
+    <Compile Include="../../../src/Desknav.App/DesktopRules/KomorebiRequest.cs" Link="KomorebiRequest.cs" />
+    <Compile Include="../../../src/Desknav.App/DesktopRules/KomorebiState.cs" Link="KomorebiState.cs" />
+    <ProjectReference Include="../../../src/Desknav.ControlPlane/Desknav.ControlPlane.csproj" />
+  </ItemGroup>
+</Project>
