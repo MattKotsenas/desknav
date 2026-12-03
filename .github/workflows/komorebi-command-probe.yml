@@ -10,6 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         trial: [1, 2, 3, 4]
+        framing: [eof, newline]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -31,6 +32,7 @@ jobs:
       - name: Measure focus and move against live Komorebi
         env:
           PROBE_SEED: 10${{ matrix.trial }}
+          PROBE_FRAMING: ${{ matrix.framing }}
         shell: pwsh
         run: |
           $cli = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Select-Object -First 1
@@ -54,5 +56,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: komorebi-command-probe-${{ matrix.trial }}
+          name: komorebi-command-probe-${{ matrix.framing }}-${{ matrix.trial }}
           path: artifacts/komorebi-command-probe/

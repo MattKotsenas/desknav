@@ -14,6 +14,7 @@ internal static class Program
     private static readonly KomorebiClient Cli = new();
     private static readonly UnixDomainSocketEndPoint Endpoint = new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "komorebi", "komorebi.sock"));
+    private static readonly bool EndWithNewline = Environment.GetEnvironmentVariable("PROBE_FRAMING") == "newline";
     private static readonly TimeSpan ObservationTimeout = TimeSpan.FromSeconds(3);
     private static readonly string Artifacts = Path.Combine("artifacts", "komorebi-command-probe");
 
@@ -64,7 +65,10 @@ internal static class Program
             throw new InvalidOperationException("The probe requires an isolated desktop without Komorebi running.");
 
         var samples = new List<Sample>();
-        var checks = new Dictionary<string, string>();
+        var checks = new Dictionary<string, string>
+        {
+            ["Framing"] = EndWithNewline ? "JSON + LF + half-close" : "JSON + half-close",
+        };
         try
         {
             using (var wm = await StartAsync(manager))
@@ -75,13 +79,13 @@ internal static class Program
                     await using var notifications = await Notifications.SubscribeAsync();
                     await VerifyQueriesAsync(windows);
                     checks["Socket queries and pipe seed"] = "Both queries match CLI observables; direct subscription delivered state";
-                    for (var i = 0; i < 40; i++)
+                    for (var i = 0; i < 240; i++)
                     {
                         // Alternate transport and query order to make early empty replies attributable.
                         var socketFirst = i % 2 == 0;
                         await ReadQueryPairAsync(i % 3 == 0 ? "GlobalState" : "State", socketFirst, $"trial {i + 1}");
                     }
-                    checks["Alternating query pairs"] = "40/40 direct and CLI replies contained JSON";
+                    checks["Alternating query pairs"] = "240/240 direct and CLI replies contained JSON";
                     var random = new Random(int.Parse(Environment.GetEnvironmentVariable("PROBE_SEED") ?? "101"));
                     foreach (var verb in new[] { "focus", "move" })
                     {
@@ -258,9 +262,10 @@ internal static class Program
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await socket.ConnectAsync(Endpoint, deadline.Token);
-        var message = content is null
-            ? JsonSerializer.SerializeToUtf8Bytes(new { type })
-            : JsonSerializer.SerializeToUtf8Bytes(new { type, content });
+        var json = content is null
+            ? JsonSerializer.Serialize(new { type })
+            : JsonSerializer.Serialize(new { type, content });
+        var message = Encoding.UTF8.GetBytes(EndWithNewline ? json + "\n" : json);
         for (var sent = 0; sent < message.Length;)
         {
             var count = await socket.SendAsync(message.AsMemory(sent), SocketFlags.None, deadline.Token);
@@ -315,6 +320,7 @@ internal static class Program
         async Task<string> ReadAsync(bool socket)
         {
             var path = socket ? "direct socket" : "CLI";
+            var started = Stopwatch.GetTimestamp();
             try
             {
                 var reply = socket
@@ -326,7 +332,7 @@ internal static class Program
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException($"{phase}: {type} via {path} did not return a JSON object: {ex.Message}", ex);
+                throw new InvalidOperationException($"{phase}: {type} via {path} did not return a JSON object after {Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms: {ex.Message}", ex);
             }
         }
 
