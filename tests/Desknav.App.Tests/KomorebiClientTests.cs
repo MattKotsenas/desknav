@@ -33,6 +33,30 @@ public sealed class KomorebiClientTests
     }
 
     [Fact]
+    public async Task PipeRegistrationCanStartReadingBeforeTheCommandConnectionGetsEof()
+    {
+        using var peer = new Peer();
+        using var guard = Guard();
+        var request = peer.Client.RunAsync(guard.Token, "subscribe-pipe", "desknav-test");
+        using var connection = await peer.AcceptAsync(guard.Token);
+        Assert.Equal("{\"type\":\"AddSubscriberPipe\",\"content\":\"desknav-test\"}\n",
+            await ReadRequestAsync(connection, guard.Token));
+
+        // A real Komorebi may be blocked writing the seed until the caller begins reading.
+        Assert.Equal(string.Empty, await request.WaitAsync(guard.Token));
+    }
+
+    [Fact]
+    public async Task InvalidSocketPathFailsOnRequestNotClientCreation()
+    {
+        using var guard = Guard();
+        var client = new KomorebiClient(new FakeTimeProvider(), new string('x', 128));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.RunAsync(guard.Token, "state").WaitAsync(guard.Token));
+    }
+
+    [Fact]
     public async Task EmptyQueryReplyIsNotAStateSnapshot()
     {
         using var peer = new Peer();
@@ -120,7 +144,7 @@ public sealed class KomorebiClientTests
         {
             var path = Path.Combine(Path.GetTempPath(), $"dn-{Guid.NewGuid():N}.sock");
             _endpoint = new UnixDomainSocketEndPoint(path);
-            Client = new KomorebiClient(Time, _endpoint);
+            Client = new KomorebiClient(Time, path);
             if (listen)
                 Listen();
         }

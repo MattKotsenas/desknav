@@ -167,12 +167,12 @@ and API signatures at that boundary.
 Komorebi remains the external window manager. Desktop effects share a
 cancellable client but do not all share a queue. The client uses a fresh local
 socket connection for each newline-terminated request. It uses blocking socket
-I/O off the hook, with a deadline that closes the connection. The keyboard
-command actor waits for EOF before dispatching its next command, but EOF
-does not acknowledge a desktop effect and the client does not replay commands
-with uncertain outcomes. The window rule service still receives notifications
-on a named pipe and subscribes via the command socket. Rules query live state
-where their policy needs it.
+I/O off the hook, with a deadline that ends the wait and aborts the connection.
+The keyboard command actor waits for EOF before dispatching its next command.
+EOF does not acknowledge a desktop effect, and the client does not replay
+commands with uncertain outcomes. The window rule service sends its
+subscription without waiting for EOF so it can drain the initial state from
+the notification pipe. Rules query live state where their policy needs it.
 
 ### UI Automation
 
