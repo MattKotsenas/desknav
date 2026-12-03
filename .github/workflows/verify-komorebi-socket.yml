@@ -1,0 +1,73 @@
+name: Verify native Komorebi socket
+
+on:
+  push:
+    branches:
+      - refactor/komorebi-socket-verification
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Verify
+        uses: cake-build/cake-action@d218f1133bb74a1df0b08c89cfd8fc100c09e1a0 # v3.0.1
+        with:
+          project-path: eng/build.csproj
+          target: All
+
+      - name: Prepare Komorebi without its CLI
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP/komorebi.zip"
+          Invoke-WebRequest 'https://github.com/LGUG2Z/komorebi/releases/download/v0.1.41/komorebi-0.1.41-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '838b1cbe551dbfada306a91e23fd536f8cea059ff619ad98495379e5228055b9') {
+            throw 'The Komorebi archive did not match its pinned SHA-256.'
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
+          Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Remove-Item
+          if (Get-Command komorebic.exe -ErrorAction SilentlyContinue) {
+            throw 'The verification runner must not have komorebic.exe on PATH.'
+          }
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebi.exe | Select-Object -First 1
+          if ($null -eq $exe) { throw 'Komorebi is missing.' }
+          "DESKNAV_SMOKE_KOMOREBI_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Desktop smoke
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          dotnet run --project eng/build.csproj -- --target=DesktopSmoke --no-build=true
+          $result = $LASTEXITCODE
+          if ($result -ne 0) {
+            $report = 'artifacts/desktop-smoke/results.xml'
+            if (Test-Path $report) {
+              $tests = [xml](Get-Content $report -Raw)
+              foreach ($message in $tests.SelectNodes('//test/failure/message')) {
+                $escaped = $message.InnerText.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+                Write-Output "::error::$escaped"
+              }
+            }
+            exit $result
+          }
+
+      - name: Upload desktop smoke evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-smoke
+          path: |
+            artifacts/desktop-smoke/results.xml
+            artifacts/desktop-smoke/*.png
+          if-no-files-found: ignore
