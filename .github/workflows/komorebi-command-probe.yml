@@ -43,9 +43,11 @@ jobs:
           $logs = Get-ChildItem $env:TEMP -Filter 'komorebi_plaintext.log*' | Sort-Object LastWriteTime
           foreach ($log in $logs) {
             Copy-Item $log.FullName artifacts/komorebi-command-probe/
-            $tail = Get-Content $log.FullName -Tail 20
-            foreach ($line in $tail) {
-              $escaped = $line.Replace('%', '%25')
+            $tail = Get-Content $log.FullName -Tail 30
+            $relevant = Select-String -Path $log.FullName -Pattern 'could not acquire window manager lock|ERROR|replying to state|replying to global state|AddSubscriberPipe' |
+              Select-Object -Last 8 -ExpandProperty Line
+            foreach ($line in (($tail | Select-Object -Last 4) + $relevant | Select-Object -Unique)) {
+              $escaped = ($line -replace '\x1b\[[0-9;]*m', '').Replace('%', '%25')
               Write-Output "::notice::$escaped"
             }
           }

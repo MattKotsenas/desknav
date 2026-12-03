@@ -75,6 +75,13 @@ internal static class Program
                     await using var notifications = await Notifications.SubscribeAsync();
                     await VerifyQueriesAsync(windows);
                     checks["Socket queries and pipe seed"] = "Both queries match CLI observables; direct subscription delivered state";
+                    for (var i = 0; i < 40; i++)
+                    {
+                        // Alternate transport and query order to make early empty replies attributable.
+                        var socketFirst = i % 2 == 0;
+                        await ReadQueryPairAsync(i % 3 == 0 ? "GlobalState" : "State", socketFirst, $"trial {i + 1}");
+                    }
+                    checks["Alternating query pairs"] = "40/40 direct and CLI replies contained JSON";
                     var random = new Random(int.Parse(Environment.GetEnvironmentVariable("PROBE_SEED") ?? "101"));
                     foreach (var verb in new[] { "focus", "move" })
                     {
@@ -284,21 +291,48 @@ internal static class Program
 
     private static async Task VerifyQueriesAsync((nint First, nint Second) windows)
     {
-        var rawState = await ExchangeAsync("State", query: true);
+        var (rawState, rawCliState) = await ReadQueryPairAsync("State", socketFirst: true, "fixture verification");
         var state = KomorebiState.Parse(rawState);
-        var cliState = KomorebiState.Parse(await Cli.RunAsync(CancellationToken.None, "state"));
+        var cliState = KomorebiState.Parse(rawCliState);
         Require(state.FocusedTile == cliState.FocusedTile &&
             state.TrackedHandles.Contains(windows.First) && state.TrackedHandles.Contains(windows.Second),
             "Direct state did not match the CLI or track both fixtures.");
 
-        var rawGlobal = await ExchangeAsync("GlobalState", query: true);
+        var (rawGlobal, rawCliGlobal) = await ReadQueryPairAsync("GlobalState", socketFirst: true, "fixture verification");
         using var global = JsonDocument.Parse(rawGlobal);
-        using var cliGlobal = JsonDocument.Parse(await Cli.RunAsync(CancellationToken.None, "global-state"));
+        using var cliGlobal = JsonDocument.Parse(rawCliGlobal);
         Require(JsonElement.DeepEquals(global.RootElement.GetProperty("border_colours"),
             cliGlobal.RootElement.GetProperty("border_colours")), "Direct border colours did not match CLI.");
 
         File.WriteAllText(Path.Combine(Artifacts, "state.json"), rawState);
         File.WriteAllText(Path.Combine(Artifacts, "global-state.json"), rawGlobal);
+    }
+
+    private static async Task<(string Socket, string Cli)> ReadQueryPairAsync(
+        string type, bool socketFirst, string phase)
+    {
+        var argument = type == "State" ? "state" : "global-state";
+        async Task<string> ReadAsync(bool socket)
+        {
+            var path = socket ? "direct socket" : "CLI";
+            try
+            {
+                var reply = socket
+                    ? await ExchangeAsync(type, query: true)
+                    : await Cli.RunAsync(CancellationToken.None, argument);
+                using var json = JsonDocument.Parse(reply);
+                Require(json.RootElement.ValueKind == JsonValueKind.Object, $"Reply was {json.RootElement.ValueKind}, not an object.");
+                return reply;
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"{phase}: {type} via {path} did not return a JSON object: {ex.Message}", ex);
+            }
+        }
+
+        var first = await ReadAsync(socketFirst);
+        var second = await ReadAsync(!socketFirst);
+        return socketFirst ? (first, second) : (second, first);
     }
 
     private static async Task ReportMissAsync(Notifications notifications, int start, nint expected)
@@ -353,7 +387,9 @@ internal static class Program
                 WaitFor(() => reader.Count > 0 || reader._read.IsCompleted, "No notification arrived after subscription.");
                 if (reader._read.IsCompleted)
                     await reader._read;
-                using var first = JsonDocument.Parse(reader.Snapshot().First());
+                var seed = reader.Snapshot().FirstOrDefault();
+                Require(!string.IsNullOrWhiteSpace(seed), "Direct notification subscription did not deliver a nonempty seed.");
+                using var first = JsonDocument.Parse(seed!);
                 Require(first.RootElement.GetProperty("event").GetProperty("type").GetString() == "AddSubscriberPipe" &&
                     KomorebiState.Parse(first.RootElement.GetProperty("state").GetRawText()).FocusedTile is not null,
                     "Direct subscription did not receive a seed with focused state.");
@@ -412,7 +448,7 @@ internal static class Program
                 }
                 await Task.Delay(100);
             }
-            throw new InvalidOperationException("Komorebi did not answer the readiness query.");
+            throw new InvalidOperationException("Komorebi did not answer the CLI readiness query.");
         }
         catch
         {
