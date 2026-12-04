@@ -64,6 +64,54 @@ public sealed class KomorebiWindowRulesTests
         }
     }
 
+    [Theory]
+    [InlineData("Show", "ObjectShow", "WindowsTerminal.exe", "Rex SSH transport", "WindowsTerminal.exe", "Rex SSH transport", true)]
+    [InlineData("TitleUpdate", "ObjectNameChange", "WindowsTerminal.exe", "Rex SSH transport", "WindowsTerminal.exe", "Rex SSH transport", true)]
+    [InlineData("FocusChange", "SystemForeground", "WindowsTerminal.exe", "Rex SSH transport", "WindowsTerminal.exe", "Rex SSH transport", false)]
+    [InlineData("Show", "ObjectShow", "WindowsTerminal.exe", "Rex SSH transport notes", "WindowsTerminal.exe", "Rex SSH transport", false)]
+    [InlineData("TitleUpdate", "ObjectNameChange", "pwsh.exe", "Rex SSH transport", "WindowsTerminal.exe", "Rex SSH transport", false)]
+    [InlineData("TitleUpdate", "ObjectNameChange", "WindowsTerminal.exe", "Rex SSH transport", "WindowsTerminal.exe", "Regular terminal", false)]
+    [InlineData("TitleUpdate", "ObjectNameChange", "WindowsTerminal.exe", "Rex SSH transport", "pwsh.exe", "Rex SSH transport", false)]
+    public async Task HidesOnlyTheTaggedRexTransport(
+        string kind, string reason, string executable, string eventTitle, string currentExecutable, string currentTitle, bool shouldHide)
+    {
+        using var deadline = TeamsWindowPlacementTests.TestDeadline();
+        var token = deadline.Token;
+        var client = new RecordingClient();
+        var desktop = new TestDesktop { Transport = new KomorebiWindow(30, currentExecutable, currentTitle) };
+        var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance, TimeProvider.System);
+        using var service = new KomorebiWindowRules(
+            reader, client, desktop, TimeProvider.System, NullLogger<KomorebiWindowRules>.Instance);
+
+        await service.StartAsync(token);
+        try
+        {
+            var subscription = await client.Commands.Reader.ReadAsync(token);
+            Assert.Equal("subscribe-pipe", subscription[0]);
+            await using var pipe = new NamedPipeClientStream(".", subscription[1],
+                PipeDirection.Out, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.ConnectAsync(token);
+            await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
+
+            await writer.WriteLineAsync(
+                $$"""{"event":{"type":"{{kind}}","content":["{{reason}}",{"hwnd":30,"exe":"{{executable}}","title":"{{eventTitle}}"}]} }""".AsMemory(),
+                token);
+            // The following fixture event confirms the reader has processed the transport event.
+            await writer.WriteLineAsync(SerenaShow(20).AsMemory(), token);
+            Assert.Equal((nint)20, await desktop.Closed.Reader.ReadAsync(token));
+            if (shouldHide)
+            {
+                Assert.True(desktop.Hidden.Reader.TryRead(out var hidden));
+                Assert.Equal((nint)30, hidden);
+            }
+            Assert.False(desktop.Hidden.Reader.TryRead(out _));
+        }
+        finally
+        {
+            await service.StopAsync(token);
+        }
+    }
+
     private static string Snapshot(nint handle = default) =>
         TeamsWindowPlacementTests.SnapshotJson(handle, docked: true);
 
@@ -98,7 +146,11 @@ public sealed class KomorebiWindowRulesTests
         internal override nint ForegroundHandle() => Foreground;
         internal override PhysicalRect? MonitorBoundsAt(PhysicalPoint point) => External;
         internal override PhysicalRect? WindowMonitorBounds(nint handle) => External;
-        internal override KomorebiWindow ReadWindow(nint handle) => new(handle, "python.exe", "Serena Dashboard");
+        internal KomorebiWindow? Transport { get; init; }
+        internal Channel<nint> Hidden { get; } = Channel.CreateUnbounded<nint>();
+        internal override KomorebiWindow? ReadWindow(nint handle) =>
+            handle == 30 ? Transport : new(handle, "python.exe", "Serena Dashboard");
+        internal override bool RequestHide(nint handle) => Hidden.Writer.TryWrite(handle);
         internal override void PostClose(nint handle) => Closed.Writer.TryWrite(handle);
     }
 }
