@@ -1,0 +1,68 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+
+processors:
+  filter/desknav:
+    error_mode: propagate
+    trace_conditions:
+      - resource.attributes["service.name"] != "desknav"
+      - scope.name != "Desknav"
+      - 'not IsMatch(span.name, "^desknav[.](activation|actor[.]failure|hints[.](round|discover|discovery[.]timeout|overlay[.](prepare|apply)|point)|keyboard[.]command|komorebi[.]command)$")'
+      # The current Desknav spans have no links. Drop linked spans and discard all events.
+      - Len(span.links) > 0
+      - "spanevent.name != nil"
+    log_conditions:
+      - resource.attributes["service.name"] != "desknav"
+      - scope.name != "Desknav.Diagnostics"
+      - 'not IsMatch(log.event_name, "^(LogKey|LogActorFailure|LogDroppedKeys)$")'
+
+  transform/share:
+    error_mode: propagate
+    trace_statements:
+      - keep_keys(resource.attributes, ["service.name"])
+      - set(resource.schema_url, "")
+      - keep_keys(scope.attributes, [])
+      - set(scope.schema_url, "")
+      - set(scope.version, "")
+      - set(span.status.message, "")
+      - set(span.trace_state, "")
+      - keep_keys(span.attributes, ["desknav.queue.wait_ms", "desknav.action", "desknav.outcome", "desknav.phase"])
+      - delete_key(span.attributes, "desknav.queue.wait_ms") where not IsDouble(span.attributes["desknav.queue.wait_ms"])
+      - 'delete_key(span.attributes, "desknav.action") where not IsString(span.attributes["desknav.action"]) or not IsMatch(span.attributes["desknav.action"], "^(Komorebi|AppShortcut|OpenKeymap|PlaySound|focus|move|stack|focus-workspaces|focus-last-workspace|move-to-workspace|cycle-focus|promote|toggle-float|toggle-monocle|cycle-stack|unstack|resize-axis|manage|toggle-pause|flip-layout)$")'
+      - 'delete_key(span.attributes, "desknav.outcome") where not IsString(span.attributes["desknav.outcome"]) or not IsMatch(span.attributes["desknav.outcome"], "^(canceled|finished|focus_owned_by_sweep|rejected|shutdown|timed_out|unavailable)$")'
+      - 'delete_key(span.attributes, "desknav.phase") where not IsString(span.attributes["desknav.phase"]) or not IsMatch(span.attributes["desknav.phase"], "^(scan|cancellation)$")'
+    log_statements:
+      - keep_keys(resource.attributes, ["service.name"])
+      - set(resource.schema_url, "")
+      - keep_keys(scope.attributes, [])
+      - set(scope.schema_url, "")
+      - set(scope.version, "")
+      - set(log.severity_text, "")
+      - set(log.body, "Keyboard event") where log.event_name == "LogKey"
+      - set(log.body, "Actor supervision") where log.event_name == "LogActorFailure"
+      - set(log.body, "Input capture dropped records") where log.event_name == "LogDroppedKeys"
+      - keep_keys(log.attributes, ["Down", "Swallowed"]) where log.event_name == "LogKey"
+      - keep_keys(log.attributes, ["Decision"]) where log.event_name == "LogActorFailure"
+      - keep_keys(log.attributes, ["DroppedCount"]) where log.event_name == "LogDroppedKeys"
+      - delete_key(log.attributes, "Down") where not IsBool(log.attributes["Down"])
+      - delete_key(log.attributes, "Swallowed") where not IsBool(log.attributes["Swallowed"])
+      - delete_key(log.attributes, "Decision") where log.attributes["Decision"] != "stop_host"
+      - delete_key(log.attributes, "DroppedCount") where not IsInt(log.attributes["DroppedCount"])
+
+exporters:
+  otlp_http:
+    endpoint: "${env:DESKNAV_SHARE_OTLP_ENDPOINT}"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [filter/desknav, transform/share]
+      exporters: [otlp_http]
+    logs:
+      receivers: [otlp]
+      processors: [filter/desknav, transform/share]
+      exporters: [otlp_http]

@@ -19,9 +19,8 @@ Stop any running Desknav instance, leave Komorebi running, and launch from
 the repository:
 
 > [!WARNING]
-> **Debug capture exports raw key codes.** They can reveal what you typed,
-> including secrets. Reproduce the problem, stop Desknav, and review the
-> capture before sharing it. Desknav does not export window titles or UI text.
+> **The OTLP receiver may receive secrets.** Debug captures include raw key
+> codes that can reveal what you typed. Send captures to a receiver you trust.
 
 ```powershell
 dotnet run --project src\Desknav.App -- --trace
@@ -45,12 +44,55 @@ check its child spans for time spent doing work. A one-shot effect can
 finish after its activation ends.
 
 - For **hints**, expand the hint round to see discovery, overlay preparation
-  and application, and pointer output. Selection moves the pointer but does not click.
-  Overlay application describes the renderer operation, not when pixels
-  reached the screen.
+  and application, and the pointer move. Overlay application measures the
+  renderer operation; pixels can reach the screen later.
 - For a **window shortcut**, compare the command span's
   `desknav.queue.wait_ms` with the child Komorebi call. Socket EOF
-  sequences calls; it does not confirm that a desktop effect happened.
+  sequences calls. Check the desktop separately to confirm the effect.
+
+### Send scrubbed diagnostics to a shared receiver
+
+Run the OpenTelemetry Collector locally and send Desknav's raw capture to
+it. The Collector forwards known spans and logs to a shared OTLP/HTTP
+receiver. It keeps timings, trace and span IDs, and selected diagnostic
+fields. A key observation keeps the down/up and swallowed flags; the
+Collector removes the key code. It also removes raw log bodies, exception
+text, and resource and scope attributes other than the service name. It
+drops span events and skips spans with links.
+
+The Collector receives the raw capture on `127.0.0.1:4317`. Use this
+configuration only for Desknav captures. Other producers may include
+fields the example leaves untouched, such as OTLP resource entity
+references. Timing and command names can still reveal what you were
+doing. Check the output at a private receiver before forwarding to a
+shared receiver.
+
+Download and extract the Windows build of
+[Collector Contrib 0.166.0](https://github.com/open-telemetry/opentelemetry-collector-releases/releases/tag/v0.166.0)
+and put `otelcol-contrib.exe` on your PATH. Stop any raw receiver using
+port 4317. In PowerShell, from the repository root, start the Collector:
+
+```powershell
+$env:DESKNAV_SHARE_OTLP_ENDPOINT = Read-Host 'Shared OTLP/HTTP base URL'
+otelcol-contrib.exe --config eng/diagnostics/collector-share.yaml
+```
+
+Use the receiver's base URL; the exporter appends `/v1/traces` and
+`/v1/logs`. For a remote receiver, supply an HTTPS URL and configure any
+required authentication under `exporters.otlp_http` in the Collector
+config. The example leaves destination and credentials up to you.
+
+In a second PowerShell window, point Desknav at the local Collector:
+
+```powershell
+$env:OTEL_EXPORTER_OTLP_ENDPOINT = 'http://127.0.0.1:4317'
+$env:OTEL_EXPORTER_OTLP_PROTOCOL = 'grpc'
+dotnet run --project src\Desknav.App -- --trace
+```
+
+Reproduce the interaction, stop Desknav with Ctrl+C, and check for the
+`desknav` traces and correlated logs at the shared receiver. Then stop the
+Collector.
 
 ## Instrument a change
 
@@ -59,34 +101,32 @@ question:
 
 - **Span:** time an operation or a stage you might diagnose separately. Use a
   stable name, such as `desknav.hints.discover`. Use attributes for details
-  such as the resolved action or outcome, not variable text in the name.
-- **Activity event:** mark an instant that explains a span. Don't add an event
-  to repeat the start, duration, or outcome.
+  such as the resolved action or outcome.
+- **Activity event:** mark an instant that explains what happened within a span.
 - **Structured log:** record an observation useful on its own, such as a
   swallowed key or a decision to stop the host. Use the debug capture for
-  deliberate telemetry; don't export all application logs. Don't add window
-  titles or UI text to the capture.
+  selected observations. Leave window titles and UI text out of captures.
 - **Metric:** add one if you need to answer an aggregate question repeatedly.
-  Reuse the owning component's meter; don't create one per operation or use
-  keys, handles, or request IDs as dimensions. Desknav's debug capture
-  currently needs no meter.
+  Reuse the owning component's meter and choose dimensions with few
+  possible values. Keep keys, handles, and request IDs out of dimensions.
+  Desknav's debug capture currently needs no meter.
 
 The debug actor graph carries context and enqueue time in its local mailbox.
-Keep sending ordinary actor messages: don't pass trace IDs as domain data
-or emit a span for every delivery. Both the mailbox and the receive hook
+Keep sending ordinary actor messages; instrument the operations you need
+to diagnose. Both the mailbox and the receive hook
 participate: the queue stores the original envelope with metadata, and the
 receive hook restores the matching context for the handler. Treat detached
 work separately: a scheduler timeout does not inherit the operation's
-context automatically. Use the context of the operation that actually
-timed out, not whichever handler happened to run last. Sends buffered by
+context automatically. Save the operation's context when scheduling the
+timeout. Restore that context before recording the timeout. Sends buffered by
 Akka before a top-level actor starts can also miss correlation because the
 buffer sits in front of the local mailbox.
 
 Record what happened: cancellation is distinct from a timeout, and the
-supervision decision to stop the host is not confirmation that shutdown
-finished. Keep rendering, actors, and export out of the hook's synchronous
-input decision. Capture only the minimum information needed on that path
-and do not wait for the exporter.
+supervision log records the decision to stop the host. Check shutdown
+separately. Keep rendering, actors, and export out of the hook's synchronous
+input decision. Capture only the information needed on that path and let the exporter
+run asynchronously.
 
 For API details see [.NET distributed tracing](https://learn.microsoft.com/dotnet/core/diagnostics/distributed-tracing-instrumentation-walkthroughs),
 [.NET metrics instrumentation](https://learn.microsoft.com/dotnet/core/diagnostics/metrics-instrumentation),
