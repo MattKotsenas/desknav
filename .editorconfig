@@ -25,6 +25,9 @@ indent_size = 2
 # Enforce banned APIs on project files, not on source generator output.
 dotnet_diagnostic.RS0030.severity = error
 
+# Keep ILogger calls on the strongly typed logging path.
+dotnet_diagnostic.CA1848.severity = error
+
 #### Core EditorConfig Options ####
 
 # Indentation and spacing

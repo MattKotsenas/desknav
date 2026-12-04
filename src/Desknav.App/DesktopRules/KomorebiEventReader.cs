@@ -11,7 +11,7 @@ internal sealed record KomorebiEvent(
     internal const string MoveToMonitor = "MoveContainerToMonitorNumber";
 }
 
-internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<KomorebiEventReader> logger, TimeProvider time)
+internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger<KomorebiEventReader> logger, TimeProvider time)
 {
     private static readonly TimeSpan InitialRetry = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan MaximumRetry = TimeSpan.FromSeconds(10);
@@ -43,7 +43,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
                     }
 
                     connected = true;
-                    logger.LogDebug("Komorebi connected to pipe {PipeName}", pipeName);
+                    PipeConnected(pipeName);
 
                     var hasSnapshot = false;
                     using var reader = new StreamReader(pipe, leaveOpen: true);
@@ -58,7 +58,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
                         }
                     }
 
-                    logger.LogDebug("Komorebi disconnected from pipe {PipeName}", pipeName);
+                    PipeDisconnected(pipeName);
                 }
                 finally
                 {
@@ -84,7 +84,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Komorebi event session failed; retrying in {RetryDelay}", delay);
+                SessionFailed(ex, delay);
             }
 
             try
@@ -109,7 +109,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Could not unsubscribe from Komorebi pipe {PipeName}", pipeName);
+            UnsubscribeFailed(ex, pipeName);
         }
     }
 
@@ -152,7 +152,7 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Invalid Komorebi event JSON");
+            InvalidEventJson(ex);
             return null;
         }
     }
@@ -169,11 +169,11 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
                 return KomorebiState.ParseWindow(content[1]);
             }
 
-            logger.LogWarning("Invalid Komorebi {EventKind} window tuple", kind);
+            InvalidWindowTuple(kind);
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Invalid Komorebi {EventKind} window", kind);
+            InvalidWindow(ex, kind);
         }
 
         return null;
@@ -189,10 +189,34 @@ internal sealed class KomorebiEventReader(KomorebiClient client, ILogger<Komoreb
             }
             catch (JsonException ex)
             {
-                logger.LogWarning(ex, "Invalid state on Komorebi {EventKind} event", kind);
+                InvalidState(ex, kind);
             }
         }
 
         return null;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Komorebi connected to pipe {PipeName}")]
+    private partial void PipeConnected(string pipeName);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Komorebi disconnected from pipe {PipeName}")]
+    private partial void PipeDisconnected(string pipeName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Komorebi event session failed; retrying in {RetryDelay}")]
+    private partial void SessionFailed(Exception error, TimeSpan retryDelay);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not unsubscribe from Komorebi pipe {PipeName}")]
+    private partial void UnsubscribeFailed(Exception error, string pipeName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid Komorebi event JSON")]
+    private partial void InvalidEventJson(JsonException error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid Komorebi {EventKind} window tuple")]
+    private partial void InvalidWindowTuple(string eventKind);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid Komorebi {EventKind} window")]
+    private partial void InvalidWindow(JsonException error, string eventKind);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid state on Komorebi {EventKind} event")]
+    private partial void InvalidState(JsonException error, string eventKind);
 }

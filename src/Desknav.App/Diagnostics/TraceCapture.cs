@@ -14,7 +14,7 @@ using OpenTelemetry.Trace;
 namespace Desknav.App.Diagnostics;
 
 // Export only the debug records we deliberately publish, not the host's normal logs.
-internal sealed class TraceCapture : IDisposable
+internal sealed partial class TraceCapture : IDisposable
 {
     private readonly TracerProvider _traces;
     private readonly ILoggerFactory _logs;
@@ -52,7 +52,7 @@ internal sealed class TraceCapture : IDisposable
         _input.Writer.TryWrite(new InputRecord(key, down, swallowed, activation, observedAt));
 
     internal void RecordFailure(string actor, string decision, Exception cause) =>
-        _logger.LogError("Actor {Actor} supervision: {Decision} ({ErrorType})", actor, decision, cause.GetType().FullName);
+        LogActorFailure(actor, decision, cause.GetType().FullName);
 
     private async Task DrainAsync()
     {
@@ -62,8 +62,7 @@ internal sealed class TraceCapture : IDisposable
             Activity.Current = input.Activation;
             try
             {
-                _logger.LogDebug("Key {Key} down={Down} swallowed={Swallowed} at {ObservedAt}",
-                    input.Key, input.Down, input.Swallowed, input.ObservedAt);
+                LogKey(input.Key, input.Down, input.Swallowed, input.ObservedAt);
             }
             finally
             {
@@ -73,7 +72,7 @@ internal sealed class TraceCapture : IDisposable
 
         var dropped = Volatile.Read(ref _dropped);
         if (dropped != 0)
-            _logger.LogWarning("Debug input capture dropped {DroppedCount} events", dropped);
+            LogDroppedKeys(dropped);
     }
 
     public void Dispose()
@@ -89,6 +88,15 @@ internal sealed class TraceCapture : IDisposable
             _traces.Dispose();
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Actor {Actor} supervision: {Decision} ({ErrorType})")]
+    private partial void LogActorFailure(string actor, string decision, string? errorType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Key {Key} down={Down} swallowed={Swallowed} at {ObservedAt}")]
+    private partial void LogKey(int key, bool down, bool swallowed, DateTimeOffset observedAt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Debug input capture dropped {DroppedCount} events")]
+    private partial void LogDroppedKeys(int droppedCount);
 
     private static ResourceBuilder Resource() => ResourceBuilder.CreateDefault().AddService("desknav");
 
