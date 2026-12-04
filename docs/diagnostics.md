@@ -94,9 +94,6 @@ Reproduce the interaction, stop Desknav with Ctrl+C, and check for the
 `desknav` traces and correlated logs at the shared receiver. Then stop the
 Collector.
 
-After changing the sharing config, inspect a synthetic capture with
-`python tests/Diagnostics/collector-share.py <path-to-otelcol-contrib>`.
-
 ## Instrument a change
 
 Use the existing `Desknav` activity source. Pick the signal that answers the
