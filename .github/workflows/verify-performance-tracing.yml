@@ -35,6 +35,15 @@ jobs:
         run: |
           $source = Join-Path $env:RUNNER_TEMP 'desknav-smoke'
           ./.verification/Run-TraceTest.ps1 -Project "$source/tests/Desknav.App.Tests" -Method RealHookExportsHintStagesAndKeyEvents -Report 'desktop' -NoBuild
+      - name: Report failed test output
+        if: ${{ failure() }}
+        shell: pwsh
+        run: |
+          Get-ChildItem -File -Filter '*.log' | ForEach-Object {
+            $lines = (Get-Content $_.FullName -Tail 32) -join "`n"
+            $escaped = $lines.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Host ("::error title={0}::{1}" -f $_.Name, $escaped)
+          }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -78,14 +87,30 @@ jobs:
         run: |
           $old = Join-Path $env:RUNNER_TEMP 'desknav-queued'
           $index = 0
+          $failures = @()
           foreach ($build in @('queued', 'direct', 'direct', 'queued')) {
             $index++
             $root = if ($build -eq 'queued') { $old } else { "$pwd" }
             $env:DESKNAV_MEASUREMENT_BUILD = $build
             $env:DESKNAV_TRACING_MEASUREMENT = Join-Path $pwd "timing-$index.json"
-            ./.verification/Run-TraceTest.ps1 -Project "$root/tests/Desknav.App.Tests" -Method MeasureTracingInputOverhead -Report "timing-$index" -NoBuild
-            $samples = Get-Content $env:DESKNAV_TRACING_MEASUREMENT -Raw
-            Write-Output ("::notice title=Timing {0} {1}::{2}" -f $index, $build, $samples)
+            try {
+              ./.verification/Run-TraceTest.ps1 -Project "$root/tests/Desknav.App.Tests" -Method MeasureTracingInputOverhead -Report "timing-$index" -NoBuild
+              $samples = Get-Content $env:DESKNAV_TRACING_MEASUREMENT -Raw
+              Write-Output ("::notice title=Timing {0} {1}::{2}" -f $index, $build, $samples)
+            } catch {
+              $failures += $index
+              Write-Host ("::error title=Timing {0} {1} failed::{2}" -f $index, $build, $_.Exception.Message)
+            }
+          }
+          if ($failures.Count -gt 0) { throw "Timing samples failed: $failures" }
+      - name: Report failed test output
+        if: ${{ failure() }}
+        shell: pwsh
+        run: |
+          Get-ChildItem -File -Filter '*.log' | ForEach-Object {
+            $lines = (Get-Content $_.FullName -Tail 32) -join "`n"
+            $escaped = $lines.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Host ("::error title={0}::{1}" -f $_.Name, $escaped)
           }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
