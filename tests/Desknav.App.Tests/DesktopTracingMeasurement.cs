@@ -169,6 +169,7 @@ public sealed partial class DesktopOverlayTests
         private readonly TaskCompletionSource _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Task _receive;
+        private volatile bool _closing;
         private int _keys;
 
         internal TimingTraceReceiver(bool stalled)
@@ -211,7 +212,7 @@ public sealed partial class DesktopOverlayTests
                     request.Response.Close();
                 }
             }
-            catch (HttpListenerException) when (!_listener.IsListening)
+            catch (HttpListenerException) when (_closing)
             {
             }
             catch (ObjectDisposedException)
@@ -221,6 +222,7 @@ public sealed partial class DesktopOverlayTests
 
         public async ValueTask DisposeAsync()
         {
+            _closing = true;
             Release();
             _listener.Close();
             await _receive;

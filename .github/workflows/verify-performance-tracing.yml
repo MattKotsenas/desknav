@@ -26,7 +26,7 @@ jobs:
         shell: pwsh
         run: |
           $source = Join-Path $env:RUNNER_TEMP 'desknav-smoke'
-          git worktree add --detach $source 63f948ec5372d5e882c0db23ab259775784e7df9
+          git worktree add --detach $source e69b184df036bb36bb02bd10d29dac156423edec
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./.verification/Run-TraceTest.ps1 -Project "$source/tests/Desknav.App.Tests" -Method HostRespectsTraceSwitchAndLoggingFilters -Report 'host-otel' -Ordinary -Minimum 3
       - name: Check real hint selection, typing, Escape and OTLP export
