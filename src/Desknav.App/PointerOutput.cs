@@ -11,7 +11,7 @@ namespace Desknav.App;
 /// Executes pointer gestures in order and samples only the latest held intent.
 /// Discrete gestures cannot coalesce; stopped movement must not be replayed.
 /// </summary>
-internal sealed class PointerOutput(
+internal sealed partial class PointerOutput(
     KeyboardDesktop desktop, ILogger log, TimeProvider clock, Action<TargetDiscoveryRequestId> dismissHint)
 {
     private const PointerControl Continuous = PointerControl.Movement | PointerControl.Wheel;
@@ -130,10 +130,13 @@ internal sealed class PointerOutput(
         }
         catch (Win32Exception error)
         {
-            log.LogWarning(error, "Windows rejected a Desknav pointer effect.");
+            PointerEffectRejected(error);
             return false;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Windows rejected a Desknav pointer effect.")]
+    private partial void PointerEffectRejected(Exception error);
 
     private static int Offset(PointerControl held, PointerControl positive, PointerControl negative, int step) =>
         ((held & positive) != 0 ? step : 0) - ((held & negative) != 0 ? step : 0);

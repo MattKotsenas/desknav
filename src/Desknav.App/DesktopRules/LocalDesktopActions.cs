@@ -53,19 +53,19 @@ internal sealed partial class LocalDesktopActions
         var path = Path.Combine(_soundDirectory, file);
         if (!File.Exists(path))
         {
-            _logger.LogWarning("Local sound file does not exist: {Path}", path);
+            SoundMissing(path);
             return;
         }
 
         if (!_play(path, SndAsync | SndNoDefault | SndFileName))
-            _logger.LogWarning("Windows could not start local sound playback: {Path}", path);
+            PlaybackFailed(path);
     }
 
     internal void OpenKeymap()
     {
         if (!File.Exists(_keymap))
         {
-            _logger.LogWarning("Bundled keymap file does not exist: {Path}", _keymap);
+            KeymapMissing(_keymap);
             return;
         }
 
@@ -107,11 +107,11 @@ internal sealed partial class LocalDesktopActions
             if (_start(start))
                 return true;
 
-            _logger.LogWarning("Could not start {Viewer} to open the keymap: {Path}", executable, _keymap);
+            ViewerStartFailed(null, executable, _keymap);
         }
         catch (Win32Exception error)
         {
-            _logger.LogWarning(error, "Could not start {Viewer} to open the keymap: {Path}", executable, _keymap);
+            ViewerStartFailed(error, executable, _keymap);
         }
 
         return false;
@@ -122,6 +122,18 @@ internal sealed partial class LocalDesktopActions
         using var process = Process.Start(start);
         return process is not null;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Local sound file does not exist: {Path}")]
+    private partial void SoundMissing(string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Windows could not start local sound playback: {Path}")]
+    private partial void PlaybackFailed(string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Bundled keymap file does not exist: {Path}")]
+    private partial void KeymapMissing(string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not start {Viewer} to open the keymap: {Path}")]
+    private partial void ViewerStartFailed(Exception? error, string viewer, string path);
 
     [LibraryImport("winmm.dll", StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
