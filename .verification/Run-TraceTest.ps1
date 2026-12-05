@@ -11,11 +11,12 @@ if ($result -ne 0) {
     if (Test-Path "$Report.xml") {
         [xml]$xml = Get-Content "$Report.xml" -Raw
         foreach ($failure in $xml.SelectNodes('//test/failure')) {
-            $message = ($failure.message + "`n" + $failure.'stack-trace').Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
-            Write-Output "::error::$message"
+            $message = ($failure.SelectSingleNode('message').InnerText + "`n" +
+                $failure.SelectSingleNode('stack-trace').InnerText).Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Host "::error title=${Method}::$message"
         }
     }
     $tail = ((Get-Content "$Report.log" -Tail 24) -join "`n").Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
-    Write-Output "::error::$tail"
+    Write-Host "::error::$tail"
     throw "$Method failed with exit code $result"
 }

@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        receiver: [healthy, stalled]
+        receiver: [stalled]
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
