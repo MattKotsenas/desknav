@@ -16,7 +16,7 @@ using SharpHook.Data;
 
 namespace Desknav.App;
 
-internal sealed class SharpHookKeyboardService(
+internal sealed partial class SharpHookKeyboardService(
     IRequiredActor<RuntimeGuardian> runtime,
     RuntimeOutcome outcome,
     KeyboardDesktop desktop,
@@ -25,7 +25,7 @@ internal sealed class SharpHookKeyboardService(
     IHostApplicationLifetime applicationLifetime,
     ILogger<SharpHookKeyboardService> log,
     TimeProvider time,
-    TraceCapture? trace = null)
+    TracingOptions trace)
     : BackgroundService
 {
     private readonly TaskCompletionSource _ready =
@@ -119,11 +119,11 @@ internal sealed class SharpHookKeyboardService(
                 ? (char)(args.Data.RawCode + ('a' - 'A'))
                 : default;
             var wasWindowMode = input.InWindowMode;
-            var wasActive = trace is not null && input.IsActive;
+            var wasActive = trace.Enabled && input.IsActive;
             var confirmedHints = hints.Read();
             var decision = input.Handle(key, down, readForeground, identity, label, confirmedHints);
             args.SuppressEvent = decision.Swallow;
-            if (trace is null)
+            if (!trace.Enabled)
             {
                 Dispatch();
                 return;
@@ -140,7 +140,7 @@ internal sealed class SharpHookKeyboardService(
                     hintRound = DesknavTrace.Start("desknav.hints.round");
 
                 Activity.Current = hintRound ?? activation;
-                trace.RecordInput(args.Data.RawCode, down, decision.Swallow, Activity.Current, time.GetUtcNow());
+                LogKey(log, args.Data.RawCode, down, decision.Swallow, time.GetUtcNow());
                 Dispatch();
             }
             finally
@@ -187,4 +187,7 @@ internal sealed class SharpHookKeyboardService(
             }
         }
     }
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "Key {Key} down={Down} swallowed={Swallowed} at {ObservedAt}")]
+    private static partial void LogKey(ILogger logger, int key, bool down, bool swallowed, DateTimeOffset observedAt);
 }

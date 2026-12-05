@@ -33,7 +33,14 @@ The key log can also show typing that did not start an activation. If the
 dashboard is empty, check that you started Desknav with `--trace`, that
 the receiver is running, and that the OTLP endpoint and protocol agree.
 Desknav does not need a receiver for ordinary use. Without `--trace`, it
-does not export telemetry.
+does not export telemetry. With `--trace`, OTLP exports host logs according
+to the configured logging filters. Those logs can include exception details.
+Key records use the
+`Desknav.App.SharpHookKeyboardService` category at Debug level. Desknav
+enables these records for OTLP when no logging rule covers that category.
+For a spans-only capture, set
+`Logging__OpenTelemetry__LogLevel__Default=None`. Other providers keep
+their filters.
 
 ### Read the timeline
 
@@ -124,9 +131,11 @@ buffer sits in front of the local mailbox.
 
 Record what happened: cancellation is distinct from a timeout, and the
 supervision log records the decision to stop the host. Check shutdown
-separately. Keep rendering, actors, and export out of the hook's synchronous
-input decision. Capture only the information needed on that path and let the exporter
-run asynchronously.
+separately. Keep rendering and actor work off the keyboard hook. The hook
+logs key observations after deciding whether to swallow the key. The OTLP
+batch processor exports them in the background and drops incoming records
+when its queue fills. Providers enabled for these records run on the hook
+thread until their log calls return.
 
 For API details see [.NET distributed tracing](https://learn.microsoft.com/dotnet/core/diagnostics/distributed-tracing-instrumentation-walkthroughs),
 [.NET metrics instrumentation](https://learn.microsoft.com/dotnet/core/diagnostics/metrics-instrumentation),

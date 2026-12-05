@@ -37,8 +37,9 @@ internal static class DesknavRuntime
 #pragma warning disable RS0030 // Bind the production clock at the composition root.
                     services.AddSingleton(TimeProvider.System);
 #pragma warning restore RS0030
+                    services.AddSingleton(new TracingOptions(tracing));
                     if (tracing)
-                        services.AddSingleton(_ => new TraceCapture());
+                        services.AddDesknavTelemetry();
                     services.AddSingleton<KeyboardDesktop>();
                     services.AddSingleton<TeamsCallSurface>();
                     services.AddSingleton<KomorebiClient>();

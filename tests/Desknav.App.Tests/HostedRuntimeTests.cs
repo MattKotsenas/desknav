@@ -5,15 +5,60 @@ using Akka.Actor;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 using Desknav.UI;
 
 namespace Desknav.App.Tests;
 
-public sealed class HostedRuntimeTests
+public sealed partial class HostedRuntimeTests
 {
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task HostRespectsTraceSwitchAndLoggingFilters(bool trace, bool exportLogs)
+    {
+        using var timeout = CreateTimeout();
+        await using var receiver = new DesktopTraceReceiver();
+        using (var host = CreateHost(new SingleTargetDiscovery(), new NoOpOverlayRenderer(), trace, receiver, exportLogs))
+        {
+            await host.StartAsync(timeout.Token);
+            var factory = host.Services.GetRequiredService<ILoggerFactory>();
+            using (DesknavTrace.StartActivation())
+            using (DesknavTrace.Start("desknav.hints.point"))
+            {
+                LogTelemetryProbe(factory.CreateLogger<HostedRuntimeTests>());
+                LogKeyProbe(factory.CreateLogger<SharpHookKeyboardService>(), 65);
+            }
+            await host.StopAsync(timeout.Token);
+        }
+
+        // Disposing the host flushes its configured exporters.
+        if (!trace)
+        {
+            Assert.Equal(0, receiver.RequestCount);
+            return;
+        }
+
+        if (exportLogs)
+            await receiver.AssertReceivedHostTelemetryAsync(timeout.Token);
+        else
+        {
+            await receiver.AssertReceivedTraceAsync(timeout.Token);
+            Assert.Equal(0, receiver.LogRequestCount);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Hosted runtime telemetry probe")]
+    private static partial void LogTelemetryProbe(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Hosted runtime keyboard telemetry probe: {Key}")]
+    private static partial void LogKeyProbe(ILogger logger, int key);
+
     [Fact]
     public async Task LocalShutdownReturnsSuccessfulApplicationExitCode()
     {
@@ -189,8 +234,12 @@ public sealed class HostedRuntimeTests
 
     private static IHost CreateHost(
         ITargetDiscovery discovery,
-        IOverlayRenderer renderer) =>
-        DesknavRuntime.CreateHostBuilder([], Dispatcher.CurrentDispatcher)
+        IOverlayRenderer renderer,
+        bool trace = false,
+        DesktopTraceReceiver? receiver = null,
+        bool exportLogs = true) =>
+        DesknavRuntime.CreateHostBuilder(trace ? ["--trace"] : [], Dispatcher.CurrentDispatcher)
+            .ConfigureAppConfiguration((_, configuration) => receiver?.Configure(configuration, exportLogs))
             .ConfigureServices(
                 (_, services) =>
                 {
