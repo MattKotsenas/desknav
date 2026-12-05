@@ -137,7 +137,7 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
                 return null;
             }
 
-            var windowEvent = evt.ValueKind == JsonValueKind.Object && kind is ("Show" or "FocusChange" or "Destroy");
+            var windowEvent = evt.ValueKind == JsonValueKind.Object && kind is ("Show" or "TitleUpdate" or "FocusChange" or "Destroy");
             int? moveIndex = kind == KomorebiEvent.MoveToMonitor && evt.ValueKind == JsonValueKind.Object &&
                 evt.TryGetProperty("content", out var index) && index.ValueKind == JsonValueKind.Number &&
                 index.TryGetInt32(out var value) && value >= 0 ? value : null;

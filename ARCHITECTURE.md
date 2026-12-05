@@ -34,9 +34,8 @@ The Windows hook publishes only changes in window-mode activity to a border
 worker. It coalesces changes, checks the reported colours, and reapplies them
 after Komorebi resumes. It attempts to restore the legacy colours on orderly
 shutdown; Komorebi ignores colour changes while paused. `KomorebiWindowRules`
-routes named-pipe notifications to the Teams placement and Serena dismissal
-rules, and refreshes the border when Komorebi resumes. Neither worker owns
-keyboard state.
+routes named-pipe notifications to the window rules and refreshes the border
+when Komorebi resumes. Neither worker owns keyboard state.
 
 In pointer mode, the hook publishes the latest held controls to a pointer
 worker. Release, mode exit, and hint entry clear controls before the next
@@ -174,6 +173,17 @@ EOF does not acknowledge a desktop effect, and the client does not replay
 commands with uncertain outcomes. The window rule service sends its
 subscription without waiting for EOF so it can drain the initial state from
 the notification pipe. Rules query live state where their policy needs it.
+
+The Rex SSH workaround hides a Windows Terminal window titled
+`Rex SSH transport` after a show or title-change notification. The SSH
+host's shell profile supplies the title for Rex's no-PTY transport. Desknav
+checks the executable and title again before queuing the hide. The title
+is a best-effort marker: the rule assumes a dedicated transport window.
+If Terminal shares that window with other tabs, the request hides the whole
+window. The check and the hide aren't atomic. Hiding doesn't close the
+window or terminate SSH. Retire the workaround after creating and using Rex
+panes against the target OpenSSH build with the rule disabled and observing
+no extra visible consoles on the signed-in SSH host.
 
 ### UI Automation
 
