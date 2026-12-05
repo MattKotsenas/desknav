@@ -145,11 +145,11 @@ internal sealed partial class PointerOutput(
         }
     }
 
-    private static int Offset(PointerControl held, PointerControl positive, PointerControl negative, int step) =>
-        ((held & positive) != 0 ? step : 0) - ((held & negative) != 0 ? step : 0);
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "Windows rejected a Desknav pointer effect.")]
     private partial void PointerEffectRejected(Exception error);
+
+    private static int Offset(PointerControl held, PointerControl positive, PointerControl negative, int step) =>
+        ((held & positive) != 0 ? step : 0) - ((held & negative) != 0 ? step : 0);
 
     private readonly record struct Gesture(KeyboardCommand? Command, ActivityContext Parent, long EnqueuedAt);
 
