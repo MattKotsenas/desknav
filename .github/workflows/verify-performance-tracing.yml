@@ -1,4 +1,4 @@
-name: Verify performance tracing
+name: Verify direct OTLP logging
 
 on:
   push:
@@ -12,83 +12,84 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  baseline:
+  smoke:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Build the same timing probe against main and the tracing branch
+      - name: Check OTLP opt-in and filter behavior with the Windows host
         shell: pwsh
         run: |
-          $main = Join-Path $env:RUNNER_TEMP 'desknav-main'
-          git fetch origin a33aef6d3c0ce3ffdc7b5b0298865efba812cdab
+          $source = Join-Path $env:RUNNER_TEMP 'desknav-smoke'
+          git worktree add --detach $source 63f948ec5372d5e882c0db23ab259775784e7df9
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git worktree add --detach $main a33aef6d3c0ce3ffdc7b5b0298865efba812cdab
+          dotnet test --project "$source/tests/Desknav.App.Tests" -c Release --filter-method '*HostRespectsTraceSwitchAndLoggingFilters' --minimum-expected-tests 3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item 'tests/Desknav.App.Tests/DesktopTracingMeasurement.cs' "$main/tests/Desknav.App.Tests"
-          foreach ($root in @($main, "$pwd")) {
+      - name: Check real hint selection, typing, Escape and OTLP export
+        shell: pwsh
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP 'desknav-smoke'
+          ./.verification/Run-TraceTest.ps1 -Project "$source/tests/Desknav.App.Tests" -Method RealHookExportsHintStagesAndKeyEvents -Report 'desktop' -NoBuild
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: direct-otlp-smoke
+          path: |
+            desktop.xml
+            desktop.log
+
+  timing:
+    strategy:
+      fail-fast: false
+      matrix:
+        receiver: [healthy, stalled]
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build queued and direct logging with identical hook timers
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'desknav-queued'
+          git worktree add --detach $old 396a5ff04af6a5f205f974393a50bbb96d02d322
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item 'tests/Desknav.App.Tests/DesktopTracingMeasurement.cs' "$old/tests/Desknav.App.Tests"
+          foreach ($root in @($old, "$pwd")) {
+            ./.verification/Instrument-Hook.ps1 -Root $root
             dotnet build "$root/tests/Desknav.App.Tests" -c Release
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - name: Compare main and ordinary launches in ABBA order
+      - name: Alternate queued and direct logging on the same desktop
         shell: pwsh
+        env:
+          DESKNAV_MEASUREMENT_RECEIVER: ${{ matrix.receiver }}
         run: |
-          $main = Join-Path $env:RUNNER_TEMP 'desknav-main'
+          $old = Join-Path $env:RUNNER_TEMP 'desknav-queued'
           $index = 0
-          foreach ($build in @('main', 'tracing-off', 'tracing-off', 'main')) {
+          foreach ($build in @('queued', 'direct', 'direct', 'queued')) {
             $index++
-            $root = if ($build -eq 'main') { $main } else { "$pwd" }
+            $root = if ($build -eq 'queued') { $old } else { "$pwd" }
             $env:DESKNAV_MEASUREMENT_BUILD = $build
-            $env:DESKNAV_TRACING_MEASUREMENT = Join-Path $pwd "tracing-windows-$index.jsonl"
+            $env:DESKNAV_TRACING_MEASUREMENT = Join-Path $pwd "timing-$index.json"
             ./.verification/Run-TraceTest.ps1 -Project "$root/tests/Desknav.App.Tests" -Method MeasureTracingInputOverhead -Report "timing-$index" -NoBuild
-            $samples = (Get-Content $env:DESKNAV_TRACING_MEASUREMENT) -join ','
-            Write-Output ("::notice title=Timing {0} {1}::[{2}]" -f $index, $build, $samples)
+            $samples = Get-Content $env:DESKNAV_TRACING_MEASUREMENT -Raw
+            Write-Output ("::notice title=Timing {0} {1}::{2}" -f $index, $build, $samples)
           }
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: tracing-main-baseline
+          name: direct-otlp-${{ matrix.receiver }}
           path: |
-            tracing-windows-*.jsonl
+            timing-*.json
             timing-*.xml
             timing-*.log
-
-  komorebi:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Prepare pinned Komorebi without its CLI
-        shell: pwsh
-        run: |
-          $zip = "$env:RUNNER_TEMP/komorebi.zip"
-          Invoke-WebRequest 'https://github.com/LGUG2Z/komorebi/releases/download/v0.1.41/komorebi-0.1.41-x86_64-pc-windows-msvc.zip' -OutFile $zip
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '838b1cbe551dbfada306a91e23fd536f8cea059ff619ad98495379e5228055b9') {
-            throw 'The Komorebi archive did not match its pinned SHA-256.'
-          }
-          Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
-          Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Remove-Item
-          if (Get-Command komorebic.exe -ErrorAction SilentlyContinue) { throw 'komorebic is on PATH.' }
-          $exe = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebi.exe | Select-Object -First 1
-          if ($null -eq $exe) { throw 'Komorebi is missing.' }
-          "DESKNAV_SMOKE_KOMOREBI_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
-      - name: Verify and export a live focus shortcut
-        shell: pwsh
-        run: |
-          $env:DESKNAV_KOMOREBI_TRACE_SUMMARY = Join-Path $pwd 'komorebi-trace.json'
-          ./.verification/Run-TraceTest.ps1 -Project 'tests/Desknav.App.Tests' -Method RealKomorebiFocusExportsQueueWaitAndSocketCall -Report 'komorebi'
-          Write-Output ("::notice title=Live Komorebi trace::{0}" -f (Get-Content $env:DESKNAV_KOMOREBI_TRACE_SUMMARY -Raw))
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: tracing-live-komorebi
-          path: |
-            komorebi-trace.json
-            komorebi.xml
-            komorebi.log
