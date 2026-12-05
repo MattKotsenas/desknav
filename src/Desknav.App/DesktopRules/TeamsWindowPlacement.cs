@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Desknav.App.DesktopRules;
 
-internal sealed class TeamsWindowPlacement(
+internal sealed partial class TeamsWindowPlacement(
     KomorebiClient client, WindowRuleDesktop desktop, TimeProvider time, ILogger logger) : IAsyncDisposable
 {
     private const int ExternalMonitorIndex = 1;
@@ -112,7 +112,7 @@ internal sealed class TeamsWindowPlacement(
                 if (UniqueExternalBounds(moved) != target ||
                     !await WaitForPhysicalMove(handle, target, confirmation.Token))
                 {
-                    logger.LogDebug("Teams window {Window} was not confirmed on its target monitor", handle);
+                    MoveUnconfirmed(handle);
                     return;
                 }
             }
@@ -130,7 +130,7 @@ internal sealed class TeamsWindowPlacement(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to place Teams window {Window}", handle);
+            PlacementFailed(ex, handle);
         }
     }
 
@@ -155,7 +155,7 @@ internal sealed class TeamsWindowPlacement(
         if (foreground == handle)
             return true;
 
-        logger.LogDebug("Skipping Teams {Command} for {Window}; foreground is {Foreground}", command, handle, foreground);
+        ForegroundChanged(command, handle, foreground);
         return false;
     }
 
@@ -174,6 +174,15 @@ internal sealed class TeamsWindowPlacement(
 
     private static bool IsTeams(KomorebiWindow window) =>
         string.Equals(window.Executable, "ms-teams.exe", StringComparison.OrdinalIgnoreCase);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Teams window {Window} was not confirmed on its target monitor")]
+    private partial void MoveUnconfirmed(nint window);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to place Teams window {Window}")]
+    private partial void PlacementFailed(Exception error, nint window);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Skipping Teams {Command} for {Window}; foreground is {Foreground}")]
+    private partial void ForegroundChanged(string command, nint window, nint foreground);
 
     private sealed record Placement(
         nint Handle, CancellationTokenSource Cancel, TaskCompletionSource<KomorebiState> MoveConfirmed, Task Work);

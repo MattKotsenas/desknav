@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Desknav.App.DesktopRules;
 
-internal sealed class WindowReacquisition
+internal sealed partial class WindowReacquisition
 {
     // Komorebi observes foreground changes through a WinEvent hook, separately
     // from the CLI request to manage the focused window.
@@ -48,7 +48,7 @@ internal sealed class WindowReacquisition
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Window reacquisition failed; attempting to retile without further focus changes.");
+            SweepFailed(ex);
         }
 
         token.ThrowIfCancellationRequested();
@@ -73,7 +73,7 @@ internal sealed class WindowReacquisition
                     entered = _focusGate.TryEnter();
                     if (!entered)
                     {
-                        _logger.LogDebug("Skipping window reacquisition because a focus-relative command is dispatching.");
+                        SweepBlockedByCommand();
                         break;
                     }
                 }
@@ -98,7 +98,7 @@ internal sealed class WindowReacquisition
 
                 if (expected != target)
                 {
-                    _logger.LogDebug("Window {Handle} did not become foreground in time.", target.Handle);
+                    ForegroundTimedOut(target.Handle);
                     continue;
                 }
 
@@ -111,7 +111,7 @@ internal sealed class WindowReacquisition
                 }
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
-                    _logger.LogWarning(ex, "Komorebi manage failed for {Handle}; ending the sweep.", target.Handle);
+                    ManageFailed(ex, target.Handle);
                     break;
                 }
 
@@ -137,8 +137,7 @@ internal sealed class WindowReacquisition
                         await _settle(CancellationToken.None).ConfigureAwait(false);
                         if (_windows.GetForeground() == owned)
                         {
-                            _logger.LogWarning(
-                                "Window reacquisition could not restore foreground; later shortcuts use the current window.");
+                            RestoreForegroundFailed();
                         }
                     }
                 }
@@ -160,7 +159,7 @@ internal sealed class WindowReacquisition
                 return true;
 
             expected = null;
-            _logger.LogDebug("Ending window reacquisition because the foreground changed.");
+            SweepInterrupted();
             return false;
         }
     }
@@ -172,4 +171,22 @@ internal sealed class WindowReacquisition
         && window.Width >= 200 && window.Height >= 150
         && !string.Equals(window.ProcessName, "komorebi", StringComparison.OrdinalIgnoreCase)
         && !string.Equals(window.ProcessName, "komorebi-bar", StringComparison.OrdinalIgnoreCase);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Window reacquisition failed; attempting to retile without further focus changes.")]
+    private partial void SweepFailed(Exception error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Skipping window reacquisition because a focus-relative command is dispatching.")]
+    private partial void SweepBlockedByCommand();
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Window {Handle} did not become foreground in time.")]
+    private partial void ForegroundTimedOut(nint handle);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Komorebi manage failed for {Handle}; ending the sweep.")]
+    private partial void ManageFailed(Exception error, nint handle);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Window reacquisition could not restore foreground; later shortcuts use the current window.")]
+    private partial void RestoreForegroundFailed();
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Ending window reacquisition because the foreground changed.")]
+    private partial void SweepInterrupted();
 }

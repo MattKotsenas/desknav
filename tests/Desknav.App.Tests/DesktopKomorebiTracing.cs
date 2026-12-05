@@ -7,7 +7,6 @@ using System.Windows.Automation;
 using System.Windows.Threading;
 
 using Desknav.App.DesktopRules;
-using Desknav.App.Diagnostics;
 using Desknav.ControlPlane.Diagnostics;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -90,11 +89,10 @@ public sealed partial class DesktopOverlayTests
 
             using (var host = DesknavRuntime
                 .CreateHostBuilder(["--trace"], Dispatcher.CurrentDispatcher)
-                .ConfigureServices((_, services) =>
-                {
-                    services.AddSingleton<KeyboardDesktop>(new RecordingKeyboardDesktop());
-                    services.AddSingleton(_ => new TraceCapture(receiver.Configure));
-                }).Build())
+                .ConfigureAppConfiguration((_, configuration) => receiver.Configure(configuration))
+                .ConfigureServices(services =>
+                    services.AddSingleton<KeyboardDesktop>(new RecordingKeyboardDesktop()))
+                .Build())
             {
                 await host.StartAsync(token);
                 try
