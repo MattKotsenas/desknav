@@ -1,8 +1,11 @@
-param([string]$Project, [string]$Method, [string]$Report, [switch]$NoBuild)
+param([string]$Project, [string]$Method, [string]$Report, [switch]$NoBuild, [switch]$Ordinary, [int]$Minimum = 1)
+
+$PSNativeCommandUseErrorActionPreference = $false
 
 $arguments = @()
 if ($NoBuild) { $arguments += '--no-build' }
-dotnet test --project $Project -c Release @arguments --explicit only --filter-method "*$Method" --minimum-expected-tests 1 --results-directory $pwd --report-xunit --report-xunit-filename "$Report.xml" 2>&1 | Tee-Object -FilePath "$Report.log"
+if (!$Ordinary) { $arguments += '--explicit', 'only' }
+dotnet test --project $Project -c Release @arguments --filter-method "*$Method" --minimum-expected-tests $Minimum --results-directory $pwd --report-xunit --report-xunit-filename "$Report.xml" 2>&1 | Tee-Object -FilePath "$Report.log"
 $result = $LASTEXITCODE
 if ($result -ne 0) {
     if (Test-Path "$Report.xml") {

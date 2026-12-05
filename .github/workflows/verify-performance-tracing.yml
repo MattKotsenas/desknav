@@ -28,9 +28,9 @@ jobs:
           $source = Join-Path $env:RUNNER_TEMP 'desknav-smoke'
           git worktree add --detach $source 63f948ec5372d5e882c0db23ab259775784e7df9
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test --project "$source/tests/Desknav.App.Tests" -c Release --filter-method '*HostRespectsTraceSwitchAndLoggingFilters' --minimum-expected-tests 3
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./.verification/Run-TraceTest.ps1 -Project "$source/tests/Desknav.App.Tests" -Method HostRespectsTraceSwitchAndLoggingFilters -Report 'host-otel' -Ordinary -Minimum 3
       - name: Check real hint selection, typing, Escape and OTLP export
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $source = Join-Path $env:RUNNER_TEMP 'desknav-smoke'
@@ -42,6 +42,8 @@ jobs:
           path: |
             desktop.xml
             desktop.log
+            host-otel.xml
+            host-otel.log
 
   timing:
     strategy:
