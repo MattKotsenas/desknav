@@ -65,6 +65,11 @@ shutdown while Komorebi was paused, resume Komorebi and run
 `komorebic replace-configuration` with the path to your current
 `komorebi.json` to restore the theme.
 
+## Capture a performance trace
+
+See [Desknav diagnostics](docs/diagnostics.md#capture-a-trace) for the opt-in
+trace command and a local Aspire Dashboard example.
+
 ## Inspect UI Automation targets
 
 The target dump scans the foreground window after a short delay and writes

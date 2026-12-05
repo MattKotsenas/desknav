@@ -27,6 +27,11 @@ A pull request that intentionally changes rendered UI includes a screenshot in
 its description. Show before and after when changing existing UI; show the
 result when introducing new UI.
 
+## Diagnostics
+
+Follow [Desknav diagnostics](docs/diagnostics.md#instrument-a-change) when
+adding spans, logs, or metrics.
+
 ## Verification
 
 Run the repository verification for code or configuration changes:

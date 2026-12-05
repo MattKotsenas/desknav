@@ -88,6 +88,8 @@ internal sealed class KeyboardInput
     private readonly Dictionary<int, PointerControl> _pointerKeys = new();
     private Mode _mode;
 
+    public bool IsActive => _mode != Mode.Typing;
+
     internal bool InWindowMode => _mode is not (Mode.Typing or Mode.Pointer or Mode.Hints);
 
     internal PointerControl PointerHeld { get; private set; }

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Desknav.App.DesktopRules;
 
-internal sealed class WindowModeBorder : BackgroundService
+internal sealed partial class WindowModeBorder : BackgroundService
 {
     private static readonly TimeSpan PaintTimeout = TimeSpan.FromSeconds(5);
 
@@ -76,7 +76,7 @@ internal sealed class WindowModeBorder : BackgroundService
         {
             // Let the bounded in-flight paint settle before restoring with a fresh budget.
             if (painted != false && await TryPaintAsync(active: false) is null)
-                _logger.LogWarning("Komorebi did not confirm the resting border colours. See the shutdown instructions in the Desknav README.");
+                RestingColoursUnconfirmed();
         }
     }
 
@@ -116,7 +116,7 @@ internal sealed class WindowModeBorder : BackgroundService
                                   ex is OperationCanceledException && deadline.IsCancellationRequested)
         {
             // A failed batch may have changed some colours. Retry on the next intent or at shutdown.
-            _logger.LogWarning(ex, "Could not paint all Komorebi border colours (WM mode active: {Active})", active);
+            PaintFailed(ex, active);
             return null;
         }
     }
@@ -129,4 +129,10 @@ internal sealed class WindowModeBorder : BackgroundService
     private static bool Component(JsonElement rgb, string name, string expected) =>
         rgb.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
         value.GetRawText() == expected;
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Komorebi did not confirm the resting border colours. See the shutdown instructions in the Desknav README.")]
+    private partial void RestingColoursUnconfirmed();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not paint all Komorebi border colours (WM mode active: {Active})")]
+    private partial void PaintFailed(Exception error, bool active);
 }
