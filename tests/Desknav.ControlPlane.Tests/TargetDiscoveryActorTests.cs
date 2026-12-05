@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading.Channels;
 
 using Akka.Actor;
@@ -5,6 +7,7 @@ using Akka.Configuration;
 using Akka.TestKit;
 
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 
 namespace Desknav.ControlPlane.Tests;
 
@@ -795,6 +798,77 @@ public sealed class TargetDiscoveryActorTests
         call.Complete();
     }
 
+    [Fact]
+    public async Task DeferredDiscoveryAndTimeoutUseTheNewestRequestsTrace()
+    {
+        var scans = new ConcurrentQueue<Activity>();
+        var timeouts = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == DesknavTrace.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> options) => ActivitySamplingResult.AllData,
+            ActivityStarted = activity =>
+            {
+                if (activity.OperationName == "desknav.hints.discover")
+                    scans.Enqueue(activity);
+            },
+            ActivityStopped = activity =>
+            {
+                if (activity.OperationName == "desknav.hints.discovery.timeout")
+                    timeouts.Enqueue(activity);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        await using var harness = await ActorHarness.CreateAsync(
+            operationTimeout: OperationTimeout, useVirtualTime: true, traceDelivery: true);
+        var (firstId, firstTrace) = SendDiscovery();
+        var first = await harness.Discovery.ReadStartedCallAsync();
+        var (secondId, secondTrace) = SendDiscovery();
+        var second = await harness.Discovery.ReadStartedCallAsync();
+        Assert.Contains(scans, scan => scan.TraceId == firstTrace.TraceId);
+        Assert.Contains(scans, scan => scan.TraceId == secondTrace.TraceId);
+
+        var (supersededId, supersededTrace) = SendDiscovery();
+        var (latestId, latestTrace) = SendDiscovery();
+        AssertFailedRequestIds(
+            [await harness.ReadCoordinatorAsync<TargetDiscoveryCompleted>()], supersededId);
+
+        first.Complete();
+        Assert.Equal(firstId, (await harness.ReadCoordinatorAsync<TargetDiscoveryCompleted>()).RequestId);
+        var latest = await harness.Discovery.ReadStartedCallAsync();
+        second.Complete();
+        Assert.Equal(secondId, (await harness.ReadCoordinatorAsync<TargetDiscoveryCompleted>()).RequestId);
+
+        try
+        {
+            harness.Scheduler.Advance(OperationTimeout);
+            AssertFailedRequestIds(
+                [await harness.ReadCoordinatorAsync<TargetDiscoveryCompleted>()], latestId);
+
+            Assert.DoesNotContain(scans, scan => scan.TraceId == supersededTrace.TraceId);
+            var scan = Assert.Single(scans, scan => scan.TraceId == latestTrace.TraceId);
+            Assert.Equal(latestTrace.SpanId, scan.ParentSpanId);
+            Assert.True(Assert.IsType<double>(scan.GetTagItem("desknav.queue.wait_ms")) >= 0);
+
+            var timeout = Assert.Single(timeouts, timeout => timeout.TraceId == latestTrace.TraceId);
+            Assert.Equal(latestTrace.SpanId, timeout.ParentSpanId);
+            Assert.Equal("scan", timeout.GetTagItem("desknav.phase"));
+        }
+        finally
+        {
+            latest.Complete();
+        }
+
+        (TargetDiscoveryRequestId, ActivityContext) SendDiscovery()
+        {
+            using var root = new Activity("test.discovery.request").SetIdFormat(ActivityIdFormat.W3C).Start();
+            var id = TargetDiscoveryRequestId.New();
+            harness.Actor.Tell(new DiscoverTargets(id));
+            return (id, root.Context);
+        }
+    }
+
     private sealed class ActorHarness : IAsyncDisposable
     {
         private static readonly Config TestSchedulerConfig =
@@ -815,14 +889,20 @@ public sealed class TargetDiscoveryActorTests
             bool blockSynchronousPrefix,
             bool blockCancellationCallback,
             TimeSpan? operationTimeout,
-            bool useVirtualTime)
+            bool useVirtualTime,
+            bool traceDelivery)
         {
             _timeout =
                 new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var systemName = $"target-discovery-{Guid.NewGuid():N}";
-            System = useVirtualTime
-                ? ActorSystem.Create(systemName, TestSchedulerConfig)
-                : ActorSystem.Create(systemName);
+            var config = useVirtualTime ? TestSchedulerConfig : Config.Empty;
+            if (traceDelivery)
+            {
+                config = config.WithFallback(ConfigurationFactory.ParseString($$"""
+                    trace-mailbox.mailbox-type = "{{typeof(TraceMailbox).AssemblyQualifiedName}}"
+                    """));
+            }
+            System = ActorSystem.Create(systemName, config);
             Discovery = new ControllableTargetDiscovery(
                 _timeout.Token,
                 throwOnCancellation,
@@ -835,6 +915,8 @@ public sealed class TargetDiscoveryActorTests
             var props = TargetDiscoveryActor.CreateProps(
                 Discovery,
                 operationTimeout ?? TimeSpan.FromHours(1));
+            if (traceDelivery)
+                props = props.WithMailbox("trace-mailbox");
             _parent = System.ActorOf(
                 Props.Create(
                     () => new TargetDiscoveryTestParent(
@@ -865,14 +947,16 @@ public sealed class TargetDiscoveryActorTests
             bool blockSynchronousPrefix = false,
             bool blockCancellationCallback = false,
             TimeSpan? operationTimeout = null,
-            bool useVirtualTime = false)
+            bool useVirtualTime = false,
+            bool traceDelivery = false)
         {
             var harness = new ActorHarness(
                 throwOnCancellation,
                 blockSynchronousPrefix,
                 blockCancellationCallback,
                 operationTimeout,
-                useVirtualTime);
+                useVirtualTime,
+                traceDelivery);
             try
             {
                 harness.Actor =

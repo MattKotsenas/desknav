@@ -2,10 +2,11 @@ using Akka.Actor;
 using Akka.Event;
 
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 
 namespace Desknav.App.DesktopRules;
 
-internal sealed class WindowReacquisitionActor : ReceiveActor
+internal sealed class WindowReacquisitionActor : TraceableActor
 {
     private bool _running;
 

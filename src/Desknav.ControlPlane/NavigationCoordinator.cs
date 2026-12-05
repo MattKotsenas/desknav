@@ -1,8 +1,10 @@
 using Akka.Actor;
 
+using Desknav.ControlPlane.Diagnostics;
+
 namespace Desknav.ControlPlane;
 
-public sealed class NavigationCoordinator : ReceiveActor
+public sealed class NavigationCoordinator : TraceableActor
 {
     private readonly IActorRef _targetDiscovery;
     private readonly IActorRef _overlayOwner;
