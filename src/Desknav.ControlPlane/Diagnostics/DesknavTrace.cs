@@ -29,7 +29,24 @@ public static class DesknavTrace
         return span;
     }
 
-    internal static DeliveryTrace? CurrentDelivery => Delivery.Value;
+    // A deferred handler runs under its original delivery, not the delivery
+    // that happened to make it runnable, even if the original had no trace.
+    internal static Action<T> BindDelivery<T>(Action<T> handle)
+    {
+        var delivery = Delivery.Value;
+        return message =>
+        {
+            var previous = SetDelivery(delivery);
+            try
+            {
+                handle(message);
+            }
+            finally
+            {
+                SetDelivery(previous);
+            }
+        };
+    }
 
     public static void Fail(Activity? span, Exception failure)
     {

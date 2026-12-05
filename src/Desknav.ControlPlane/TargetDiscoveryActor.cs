@@ -24,8 +24,7 @@ public sealed class TargetDiscoveryActor : TraceableActor
         TargetDiscoveryRequestId,
         DiscoveryOperation> _operations = [];
     private readonly HashSet<Task> _releases = [];
-    private TargetDiscoveryRequestId? _pendingRequestId;
-    private DesknavTrace.DeliveryTrace? _pendingDelivery;
+    private (TargetDiscoveryRequestId RequestId, Action<TargetDiscoveryRequestId> Start)? _pending;
     private bool _isTerminating;
     private bool _isUnavailable;
 
@@ -82,7 +81,7 @@ public sealed class TargetDiscoveryActor : TraceableActor
         }
 
         if (_operations.ContainsKey(discover.RequestId)
-            || _pendingRequestId == discover.RequestId)
+            || _pending?.RequestId == discover.RequestId)
         {
             StopApplication(
                 new InvalidOperationException(
@@ -95,16 +94,15 @@ public sealed class TargetDiscoveryActor : TraceableActor
 
         if (_operations.Count >= MaximumConcurrentOperations)
         {
-            if (_pendingRequestId is { } supersededRequestId)
+            if (_pending is { } superseded)
             {
                 _coordinator.Tell(
                     new TargetDiscoveryCompleted(
-                        supersededRequestId,
+                        superseded.RequestId,
                         new TargetDiscoveryResult.Failed()));
             }
 
-            _pendingRequestId = discover.RequestId;
-            _pendingDelivery = DesknavTrace.CurrentDelivery;
+            _pending = (discover.RequestId, DesknavTrace.BindDelivery<TargetDiscoveryRequestId>(StartDiscovery));
             return;
         }
 
@@ -124,7 +122,10 @@ public sealed class TargetDiscoveryActor : TraceableActor
                 requestId,
                 cancellation.Token));
         var operation =
-            new DiscoveryOperation(cancellation, timeout, execution) { TraceParent = DesknavTrace.Parent };
+            new DiscoveryOperation(cancellation, timeout, execution)
+            {
+                ReportTimeout = DiscoveryTracing.BindTimeoutReporter(),
+            };
         _operations.Add(requestId, operation);
         execution.PipeTo(
             Self,
@@ -135,10 +136,9 @@ public sealed class TargetDiscoveryActor : TraceableActor
 
     private void Handle(CancelTargetDiscovery cancel)
     {
-        if (_pendingRequestId == cancel.RequestId)
+        if (_pending?.RequestId == cancel.RequestId)
         {
-            _pendingRequestId = null;
-            _pendingDelivery = null;
+            _pending = null;
             return;
         }
 
@@ -234,7 +234,7 @@ public sealed class TargetDiscoveryActor : TraceableActor
             return;
         }
 
-        RecordTimeout(operation, "scan");
+        operation.ReportTimeout?.Invoke("scan");
         BecomeUnavailable(
             timedOut.RequestId,
             "Target discovery request {0} exceeded its operation timeout.");
@@ -253,7 +253,7 @@ public sealed class TargetDiscoveryActor : TraceableActor
         }
 
         operation.CancellationExpired = true;
-        RecordTimeout(operation, "cancellation");
+        operation.ReportTimeout?.Invoke("cancellation");
         if (_operations.Count >= MaximumConcurrentOperations
             && _operations.Values.All(
                 current => current.CancellationExpired))
@@ -264,14 +264,6 @@ public sealed class TargetDiscoveryActor : TraceableActor
                 + " its cancellation budget; request {0} exhausted the"
                 + " remaining budget.");
         }
-    }
-
-    private static void RecordTimeout(DiscoveryOperation operation, string phase)
-    {
-        using var span = DesknavTrace.Start("desknav.hints.discovery.timeout", operation.TraceParent);
-        span?.SetTag("desknav.phase", phase);
-        span?.SetTag("desknav.outcome", "timed_out");
-        span?.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
     }
 
     private void BecomeUnavailable(
@@ -297,14 +289,13 @@ public sealed class TargetDiscoveryActor : TraceableActor
                     new TargetDiscoveryResult.Failed()));
         }
 
-        if (_pendingRequestId is { } pendingRequestId)
+        if (_pending is { } pending)
         {
             _coordinator.Tell(
                 new TargetDiscoveryCompleted(
-                    pendingRequestId,
+                    pending.RequestId,
                     new TargetDiscoveryResult.Failed()));
-            _pendingRequestId = null;
-            _pendingDelivery = null;
+            _pending = null;
         }
     }
 
@@ -356,22 +347,13 @@ public sealed class TargetDiscoveryActor : TraceableActor
 
     private void StartPendingDiscovery()
     {
-        if (_pendingRequestId is not { } requestId)
+        if (_pending is not { } pending)
         {
             return;
         }
 
-        _pendingRequestId = null;
-        var previous = DesknavTrace.SetDelivery(_pendingDelivery);
-        _pendingDelivery = null;
-        try
-        {
-            StartDiscovery(requestId);
-        }
-        finally
-        {
-            DesknavTrace.SetDelivery(previous);
-        }
+        _pending = null;
+        pending.Start(pending.RequestId);
     }
 
     private void ReleaseOperation(
@@ -539,7 +521,7 @@ public sealed class TargetDiscoveryActor : TraceableActor
             Execution = execution;
         }
 
-        public System.Diagnostics.ActivityContext TraceParent { get; init; }
+        public Action<string>? ReportTimeout { get; init; }
 
         public bool CancellationRequested { get; private set; }
 
