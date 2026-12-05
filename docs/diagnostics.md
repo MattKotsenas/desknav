@@ -6,7 +6,7 @@ Start an OTLP receiver first. To view traces locally with the
 [standalone Aspire Dashboard](https://aspire.dev/dashboard/standalone/), run:
 
 ```powershell
-docker run --rm -it -p 127.0.0.1:18888:18888 -p 127.0.0.1:4317:18889 mcr.microsoft.com/dotnet/aspire-dashboard:latest
+docker run --rm -it -p 127.0.0.1:18888:18888 -p 127.0.0.1:4317:18889 mcr.microsoft.com/aspire/dashboard:latest
 ```
 
 Open the dashboard URL printed by the container. The dashboard UI uses port
