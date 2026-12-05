@@ -13,6 +13,7 @@ internal sealed class DesktopTraceReceiver : IAsyncDisposable
     private readonly Uri _endpoint;
     private readonly Task _read;
     private readonly TaskCompletionSource _traces = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile bool _closing;
     private int _requestCount;
     private int _logRequestCount;
     private readonly TaskCompletionSource _hostLog = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -85,7 +86,7 @@ internal sealed class DesktopTraceReceiver : IAsyncDisposable
                 request.Response.Close();
             }
         }
-        catch (HttpListenerException) when (!_listener.IsListening)
+        catch (HttpListenerException) when (_closing)
         {
         }
         catch (ObjectDisposedException)
@@ -95,6 +96,7 @@ internal sealed class DesktopTraceReceiver : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _closing = true;
         _listener.Close();
         await _read;
     }
