@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Desknav.App.DesktopRules;
 
-internal sealed class SerenaDashboardRule(WindowRuleDesktop desktop, ILogger logger)
+internal sealed partial class SerenaDashboardRule(WindowRuleDesktop desktop, ILogger logger)
 {
     internal void Observe(KomorebiEvent notification)
     {
@@ -16,11 +16,14 @@ internal sealed class SerenaDashboardRule(WindowRuleDesktop desktop, ILogger log
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Failed to close Serena Dashboard window {Window}", shown.Handle);
+            CloseFailed(ex, shown.Handle);
         }
     }
 
     private static bool IsDashboard(KomorebiWindow window) =>
         string.Equals(window.Executable, "python.exe", StringComparison.OrdinalIgnoreCase) &&
         window.Title == "Serena Dashboard";
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to close Serena Dashboard window {Window}")]
+    private partial void CloseFailed(Exception error, nint window);
 }
