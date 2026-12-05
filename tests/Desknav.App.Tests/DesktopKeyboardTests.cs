@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Drawing;
 
 using Desknav.App.DesktopRules;
-using Desknav.App.Diagnostics;
 using Desknav.ControlPlane.Diagnostics;
 using Desknav.ControlPlane;
 using System.Threading.Channels;
@@ -348,12 +347,8 @@ public sealed partial class DesktopOverlayTests
                 token);
             var host = DesknavRuntime
                 .CreateHostBuilder(trace ? ["--trace"] : [], dispatcher)
-                .ConfigureServices((_, services) =>
-                {
-                    services.AddSingleton<KeyboardDesktop>(desktop);
-                    if (receiver is not null)
-                        services.AddSingleton(_ => new TraceCapture(receiver.Configure));
-                })
+                .ConfigureAppConfiguration((_, configuration) => receiver?.Configure(configuration))
+                .ConfigureServices(services => services.AddSingleton<KeyboardDesktop>(desktop))
                 .Build();
             using (host)
             {

@@ -2,6 +2,7 @@ using Akka.Actor;
 using Akka.Event;
 
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 using Desknav.App.DesktopRules;
 using Desknav.App.Diagnostics;
@@ -15,14 +16,15 @@ namespace Desknav.App;
 /// Owns the critical local actor graph and translates unrecoverable component
 /// loss into host shutdown.
 /// </summary>
-internal sealed class RuntimeGuardian : TraceableActor
+internal sealed partial class RuntimeGuardian : TraceableActor
 {
     private static readonly TimeSpan TargetDiscoveryTimeout =
         TimeSpan.FromSeconds(5);
 
     private readonly IHostApplicationLifetime _applicationLifetime;
     private readonly RuntimeOutcome _outcome;
-    private readonly TraceCapture? _trace;
+    private readonly TracingOptions _trace;
+    private readonly ILogger<RuntimeGuardian> _diagnostics;
     private readonly ILoggingAdapter _log = Context.GetLogger();
 
     public RuntimeGuardian(
@@ -38,11 +40,13 @@ internal sealed class RuntimeGuardian : TraceableActor
         KomorebiClient komorebiClient,
         SweepFocusGate sweepFocusGate,
         TimeProvider time,
-        TraceCapture? trace = null)
+        TracingOptions trace,
+        ILogger<RuntimeGuardian> diagnostics)
     {
         _applicationLifetime = applicationLifetime;
         _outcome = outcome;
         _trace = trace;
+        _diagnostics = diagnostics;
 
         var overlay = Context.ActorOf(
             OverlayActor.CreateProps(overlayRenderer),
@@ -94,10 +98,13 @@ internal sealed class RuntimeGuardian : TraceableActor
 
     private void StopApplication(Exception cause, string stoppedActor)
     {
-        if (_outcome.Failure is null)
-            _trace?.RecordFailure(stoppedActor, "stop_host", cause);
+        if (_trace.Enabled && _outcome.Failure is null)
+            LogActorFailure(_diagnostics, stoppedActor, "stop_host", cause.GetType().FullName);
         _outcome.RecordFailure(cause);
         _log.Error(cause, "A critical Desknav component failed.");
         _applicationLifetime.StopApplication();
     }
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Error, Message = "Actor {Actor} supervision: {Decision} ({ErrorType})")]
+    private static partial void LogActorFailure(ILogger logger, string actor, string decision, string? errorType);
 }
