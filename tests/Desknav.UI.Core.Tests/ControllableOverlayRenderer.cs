@@ -87,8 +87,8 @@ internal sealed class ControllableOverlayRenderer : IOverlayRenderer
             Volatile.Read(ref _cancellationFailure);
         var call = new PreparationCall(
             presentation,
-            cancellationToken,
-            _events.Writer);
+            _events.Writer,
+            cancellationToken);
         _preparations.Enqueue(call);
         WriteEvent(new PreparationStarted(call));
 
@@ -199,8 +199,8 @@ internal sealed class PreparationCall
 
     public PreparationCall(
         TargetPresentation presentation,
-        CancellationToken cancellationToken,
-        ChannelWriter<OverlayEvent> events)
+        ChannelWriter<OverlayEvent> events,
+        CancellationToken cancellationToken)
     {
         Presentation = presentation;
         CancellationToken = cancellationToken;

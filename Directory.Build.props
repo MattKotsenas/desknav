@@ -2,7 +2,7 @@
   <Sdk Name="DotNet.ReproducibleBuilds.Isolated" Version="2.0.5" />
 
   <PropertyGroup>
-    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
     <DefaultTargetFramework>net10.0</DefaultTargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>

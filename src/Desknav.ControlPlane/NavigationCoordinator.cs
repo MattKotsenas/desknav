@@ -104,10 +104,7 @@ public sealed class NavigationCoordinator : TraceableActor
                             apply.Presentation));
                     break;
                 default:
-                    throw new ArgumentOutOfRangeException(
-                        nameof(effect),
-                        effect,
-                        "Unknown navigation effect.");
+                    throw new InvalidOperationException($"Unknown navigation effect: {effect}.");
             }
         }
     }

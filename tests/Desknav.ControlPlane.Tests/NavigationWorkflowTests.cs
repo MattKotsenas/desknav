@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Desknav.ControlPlane;
 
 namespace Desknav.ControlPlane.Tests;
@@ -5,14 +7,14 @@ namespace Desknav.ControlPlane.Tests;
 public sealed class NavigationWorkflowTests
 {
     private static readonly TargetDiscoveryRequestId FirstRequestId =
-        TargetDiscoveryRequestId.Parse("00000000-0000-0000-0000-000000000001");
+        TargetDiscoveryRequestId.Parse("00000000-0000-0000-0000-000000000001", CultureInfo.InvariantCulture);
 
     private static readonly TargetDiscoveryRequestId SecondRequestId =
-        TargetDiscoveryRequestId.Parse("00000000-0000-0000-0000-000000000002");
+        TargetDiscoveryRequestId.Parse("00000000-0000-0000-0000-000000000002", CultureInfo.InvariantCulture);
 
     private static readonly DesktopTarget Target =
         new(
-            TargetId.Parse("00000000-0000-0000-0000-000000000003"),
+            TargetId.Parse("00000000-0000-0000-0000-000000000003", CultureInfo.InvariantCulture),
             new PhysicalRect(10, 20, 300, 400));
 
     [Fact]

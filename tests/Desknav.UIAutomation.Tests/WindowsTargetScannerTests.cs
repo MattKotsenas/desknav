@@ -555,7 +555,7 @@ public sealed class WindowsTargetScannerTests
             CancellationToken cancellationToken)
         {
             await process.StandardInput.WriteLineAsync(command);
-            await process.StandardInput.FlushAsync();
+            await process.StandardInput.FlushAsync(CancellationToken.None);
             var response = await process.StandardOutput.ReadLineAsync(
                 cancellationToken);
             Assert.Equal(expectedResponse, response);

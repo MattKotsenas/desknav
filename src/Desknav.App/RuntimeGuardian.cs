@@ -72,7 +72,7 @@ internal sealed partial class RuntimeGuardian : TraceableActor
         Context.Watch(sweep);
         Receive<KeyboardCommand.ReacquireWindows>(sweep.Forward);
         var teams = Context.ActorOf(
-            Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop, stopping, time)),
+            Props.Create(() => new TeamsCallActor(teamsSurface, keyboardDesktop, time, stopping)),
             "teams-call");
         Context.Watch(teams);
         Receive<KeyboardCommand.LeaveTeamsCall>(teams.Forward);

@@ -6,7 +6,7 @@ internal sealed class LinkedDeadline : IDisposable
     private readonly CancellationTokenSource _timeout;
     private readonly CancellationTokenSource _linked;
 
-    public LinkedDeadline(CancellationToken cancellation, TimeSpan timeout, TimeProvider time)
+    public LinkedDeadline(TimeSpan timeout, TimeProvider time, CancellationToken cancellation)
     {
         _timeout = new CancellationTokenSource(timeout, time);
         _linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _timeout.Token);

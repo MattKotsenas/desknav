@@ -178,7 +178,7 @@ public sealed partial class DesktopOverlayTests
             var surface = new FixtureCalls(calendar);
             var target = Assert.IsType<TeamsJoinDecision.UseCalendarSelection>(
                 await ReadDesktopAsync(() => surface.InvokeJoinOrSelectCalendar(calendarWindow, token), token)).Window;
-            Assert.True(await ReadDesktopAsync(() => surface.IsSameCalendar(target, token), token));
+            Assert.True(await ReadDesktopAsync(() => TeamsCallSurface.IsSameCalendar(target, token), token));
             using var host = DesknavRuntime
                 .CreateHostBuilder([], Dispatcher.CurrentDispatcher)
                 .ConfigureServices((_, services) =>
@@ -199,7 +199,7 @@ public sealed partial class DesktopOverlayTests
                 Assert.Equal("call-title-updated", await calendar.StandardOutput.ReadLineAsync(token));
                 Assert.Equal(calendarWindow, calendar.MainWindowHandle);
                 await FocusTeamsFixture(calendarWindow, token);
-                await TeamsCallActor.JoinCalendarSelection(surface, new KeyboardDesktop(), target, calendarWindow, TimeProvider.System, token);
+                await TeamsCallActor.JoinCalendarSelection(new KeyboardDesktop(), target, calendarWindow, TimeProvider.System, token);
                 Tap(calendarWindow, KeyCode.VcY);
                 Assert.Equal("down:Y", await calendar.StandardOutput.ReadLineAsync(token));
                 Assert.Equal("up:Y", await calendar.StandardOutput.ReadLineAsync(token));
@@ -207,7 +207,7 @@ public sealed partial class DesktopOverlayTests
                 // Model the budget expiring during the final foreground read.
                 var late = new LateForeground(calendarWindow);
                 Assert.False(late.SendShortcut(new KeyboardCommand.AppShortcut(calendarWindow,
-                    new(KeyboardKey.J, ShortcutModifiers.Control)), token, () => !late.BudgetExpired));
+                    new(KeyboardKey.J, ShortcutModifiers.Control)), () => !late.BudgetExpired, token));
                 Assert.True(late.BudgetExpired);
             }
             finally

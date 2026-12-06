@@ -88,7 +88,8 @@ internal sealed partial class TeamsWindowPlacement(
     {
         var cancel = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var moveConfirmed = new TaskCompletionSource<KomorebiState>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var work = Task.Run(() => PlaceAsync(handle, state, moveConfirmed.Task, cancel.Token));
+        // Let PlaceAsync handle cancellation even if shutdown wins before the worker starts.
+        var work = Task.Run(() => PlaceAsync(handle, state, moveConfirmed.Task, cancel.Token), CancellationToken.None);
         _active = new Placement(handle, cancel, moveConfirmed, work);
         return work;
     }
@@ -107,7 +108,7 @@ internal sealed partial class TeamsWindowPlacement(
                 await client.RunAsync(token, "move-to-monitor", "1");
 
                 // The socket closing does not confirm execution by the window manager.
-                using var confirmation = new LinkedDeadline(token, MoveConfirmationTimeout, time);
+                using var confirmation = new LinkedDeadline(MoveConfirmationTimeout, time, token);
                 var moved = await moveConfirmed.WaitAsync(confirmation.Token);
                 if (UniqueExternalBounds(moved) != target ||
                     !await WaitForPhysicalMove(handle, target, confirmation.Token))

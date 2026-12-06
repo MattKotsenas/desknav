@@ -70,8 +70,8 @@ internal sealed class ControllableTargetDiscovery : ITargetDiscovery
             }
 
             call = new DiscoveryCall(
-                cancellationToken,
-                _events.Writer);
+                _events.Writer,
+                cancellationToken);
             if (!_events.Writer.TryWrite(new DiscoveryStarted(call)))
             {
                 throw new InvalidOperationException(
@@ -138,8 +138,8 @@ internal sealed class DiscoveryCall
     private readonly CancellationTokenRegistration _registration;
 
     public DiscoveryCall(
-        CancellationToken cancellationToken,
-        ChannelWriter<DiscoveryEvent> events)
+        ChannelWriter<DiscoveryEvent> events,
+        CancellationToken cancellationToken)
     {
         CancellationToken = cancellationToken;
         _registration = cancellationToken.Register(

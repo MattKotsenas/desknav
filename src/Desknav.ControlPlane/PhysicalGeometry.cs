@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Desknav.ControlPlane;
 
 /// <summary>
@@ -56,6 +58,8 @@ public readonly record struct PhysicalSize
 /// An axis-aligned rectangle in the global desktop coordinate space,
 /// measured in physical pixels.
 /// </summary>
+[SuppressMessage("Design", "CA1036:Override methods on comparable types",
+    Justification = "CompareTo defines a sort order, not a geometric relation between rectangles.")]
 public readonly record struct PhysicalRect
     : IComparable<PhysicalRect>
 {

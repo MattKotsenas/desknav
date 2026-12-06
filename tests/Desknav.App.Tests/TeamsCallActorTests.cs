@@ -27,7 +27,7 @@ public sealed class TeamsCallActorTests
         try
         {
             var actor = system.ActorOf(Props.Create(() => new TeamsCallActor(
-                _ => invoke(), (_, _) => invoke(), stopping.Token, TimeProvider.System)));
+                _ => invoke(), (_, _) => invoke(), TimeProvider.System, stopping.Token)));
             stopping.Cancel();
 
             KeyboardCommand command = join ? new KeyboardCommand.JoinTeamsCall(42) : new KeyboardCommand.LeaveTeamsCall();
@@ -65,7 +65,7 @@ public sealed class TeamsCallActorTests
         try
         {
             var actor = system.ActorOf(Props.Create(() => new TeamsCallActor(
-                _ => Task.FromResult("unexpected hang-up"), invoke, stopping.Token, TimeProvider.System)));
+                _ => Task.FromResult("unexpected hang-up"), invoke, TimeProvider.System, stopping.Token)));
             actor.Tell(new KeyboardCommand.JoinTeamsCall(42));
             var token = await started.Task.WaitAsync(timeout.Token);
             Assert.False(token.IsCancellationRequested);

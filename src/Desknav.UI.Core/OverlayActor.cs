@@ -460,7 +460,7 @@ public sealed class OverlayActor : TraceableActor
         }
     }
 
-    private async Task ReleaseActivationAfterStopAsync(
+    private static async Task ReleaseActivationAfterStopAsync(
         ActivationOperation operation,
         IPreparedScene? activeScene)
     {
