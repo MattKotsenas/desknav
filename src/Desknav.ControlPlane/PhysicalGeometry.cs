@@ -57,7 +57,6 @@ public readonly record struct PhysicalSize
 /// measured in physical pixels.
 /// </summary>
 public readonly record struct PhysicalRect
-    : IComparable<PhysicalRect>
 {
     public PhysicalRect(int left, int top, int width, int height)
         : this(
@@ -129,23 +128,26 @@ public readonly record struct PhysicalRect
     /// <summary>
     /// Orders rectangles by top, left, width, then height.
     /// </summary>
-    public int CompareTo(PhysicalRect other)
+    public static IComparer<PhysicalRect> LayoutOrder { get; } =
+        Comparer<PhysicalRect>.Create(CompareLayout);
+
+    private static int CompareLayout(PhysicalRect left, PhysicalRect right)
     {
-        var top = Top.CompareTo(other.Top);
+        var top = left.Top.CompareTo(right.Top);
         if (top != 0)
         {
             return top;
         }
 
-        var left = Left.CompareTo(other.Left);
-        if (left != 0)
+        var horizontal = left.Left.CompareTo(right.Left);
+        if (horizontal != 0)
         {
-            return left;
+            return horizontal;
         }
 
-        var width = Width.CompareTo(other.Width);
+        var width = left.Width.CompareTo(right.Width);
         return width != 0
             ? width
-            : Height.CompareTo(other.Height);
+            : left.Height.CompareTo(right.Height);
     }
 }

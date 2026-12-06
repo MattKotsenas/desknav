@@ -37,7 +37,7 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
                 try
                 {
                     await client.RunAsync(cancellationToken, "subscribe-pipe", pipeName);
-                    using (var connect = new LinkedDeadline(cancellationToken, ConnectionTimeout, time))
+                    using (var connect = new LinkedDeadline(ConnectionTimeout, time, cancellationToken))
                     {
                         await pipe.WaitForConnectionAsync(connect.Token);
                     }

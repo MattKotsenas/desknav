@@ -14,6 +14,8 @@ using Desknav.ControlPlane.Diagnostics;
 using SharpHook;
 using SharpHook.Data;
 
+using LogLevel = Microsoft.Extensions.Logging.LogLevel;
+
 namespace Desknav.App;
 
 internal sealed partial class SharpHookKeyboardService(
@@ -55,7 +57,7 @@ internal sealed partial class SharpHookKeyboardService(
         try
         {
             var running = hook.RunAsync(GlobalHookType.Keyboard, useBackgroundThread: true);
-            if (await Task.WhenAny(Ready, running).WaitAsync(TimeSpan.FromSeconds(5), time)
+            if (await Task.WhenAny(Ready, running).WaitAsync(TimeSpan.FromSeconds(5), time, CancellationToken.None)
                     .ConfigureAwait(false) == Ready)
             {
                 using var registration = stoppingToken.Register(hook.Stop);
@@ -140,7 +142,11 @@ internal sealed partial class SharpHookKeyboardService(
                     hintRound = DesknavTrace.Start("desknav.hints.round");
 
                 Activity.Current = hintRound ?? activation;
-                LogKey(log, args.Data.RawCode, down, decision.Swallow, time.GetUtcNow());
+                if (log.IsEnabled(LogLevel.Debug))
+                {
+                    var observedAt = time.GetUtcNow();
+                    LogKey(log, args.Data.RawCode, down, decision.Swallow, observedAt);
+                }
                 Dispatch();
             }
             finally
@@ -188,6 +194,7 @@ internal sealed partial class SharpHookKeyboardService(
         }
     }
 
-    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "Key {Key} down={Down} swallowed={Swallowed} at {ObservedAt}")]
+    [LoggerMessage(Level = LogLevel.Debug, SkipEnabledCheck = true,
+        Message = "Key {Key} down={Down} swallowed={Swallowed} at {ObservedAt}")]
     private static partial void LogKey(ILogger logger, int key, bool down, bool swallowed, DateTimeOffset observedAt);
 }

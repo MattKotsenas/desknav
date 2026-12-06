@@ -28,11 +28,13 @@ public sealed partial class HostedRuntimeTests
         {
             await host.StartAsync(timeout.Token);
             var factory = host.Services.GetRequiredService<ILoggerFactory>();
+            var runtimeLog = factory.CreateLogger<HostedRuntimeTests>();
+            var keyboardLog = factory.CreateLogger<SharpHookKeyboardService>();
             using (DesknavTrace.StartActivation())
             using (DesknavTrace.Start("desknav.hints.point"))
             {
-                LogTelemetryProbe(factory.CreateLogger<HostedRuntimeTests>());
-                LogKeyProbe(factory.CreateLogger<SharpHookKeyboardService>(), 65);
+                LogTelemetryProbe(runtimeLog);
+                LogKeyProbe(keyboardLog, 65);
             }
             await host.StopAsync(timeout.Token);
         }

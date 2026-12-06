@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -519,6 +520,8 @@ public sealed record UiAutomationCapture(
     UiAutomationWindowCapture Window,
     ImmutableArray<UiAutomationElementCapture> Elements)
 {
+    [SuppressMessage("Performance", "CA1822:Mark members as static",
+        Justification = "Coordinate space is serialized as part of each capture.")]
     public string CoordinateSpace => "physicalPixels";
 }
 

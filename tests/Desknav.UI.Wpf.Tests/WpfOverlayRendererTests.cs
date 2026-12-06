@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -395,10 +396,10 @@ public sealed class WpfOverlayRendererTests
         await using var dispatcher = new WpfDispatcherThread();
         var renderer = Renderer(dispatcher.Dispatcher);
         var first = new DesktopTarget(
-            TargetId.Parse("00000000-0000-0000-0000-000000000001"),
+            TargetId.Parse("00000000-0000-0000-0000-000000000001", CultureInfo.InvariantCulture),
             new PhysicalRect(-1000, -500, 300, 200));
         var second = new DesktopTarget(
-            TargetId.Parse("00000000-0000-0000-0000-000000000002"),
+            TargetId.Parse("00000000-0000-0000-0000-000000000002", CultureInfo.InvariantCulture),
             new PhysicalRect(100, 200, 400, 300));
         var map = new TargetMap(
             TargetDiscoveryRequestId.New(),
@@ -451,16 +452,16 @@ public sealed class WpfOverlayRendererTests
             desktop,
             _ => scales.Dequeue());
         var left = new DesktopTarget(
-            TargetId.Parse("00000000-0000-0000-0000-000000000001"),
+            TargetId.Parse("00000000-0000-0000-0000-000000000001", CultureInfo.InvariantCulture),
             new PhysicalRect(-1000, 300, 300, 200));
         var right = new DesktopTarget(
-            TargetId.Parse("00000000-0000-0000-0000-000000000002"),
+            TargetId.Parse("00000000-0000-0000-0000-000000000002", CultureInfo.InvariantCulture),
             new PhysicalRect(150, 300, 400, 300));
         var crossing = new DesktopTarget(
-            TargetId.Parse("00000000-0000-0000-0000-000000000003"),
+            TargetId.Parse("00000000-0000-0000-0000-000000000003", CultureInfo.InvariantCulture),
             new PhysicalRect(-100, 600, 300, 200));
         var largestIntersection = new DesktopTarget(
-            TargetId.Parse("00000000-0000-0000-0000-000000000004"),
+            TargetId.Parse("00000000-0000-0000-0000-000000000004", CultureInfo.InvariantCulture),
             new PhysicalRect(-200, -100, 500, 300));
         var map = new TargetMap(
             TargetDiscoveryRequestId.New(),

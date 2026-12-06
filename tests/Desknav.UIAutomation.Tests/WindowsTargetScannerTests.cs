@@ -187,7 +187,7 @@ public sealed class WindowsTargetScannerTests
                     OutwardRect(
                         Assert.IsType<PhysicalBounds>(
                             element.Bounds)))
-            .Order()
+            .Order(PhysicalRect.LayoutOrder)
             .ToArray();
         var discovery = new WindowsTargetDiscovery(scanner);
 
@@ -200,7 +200,7 @@ public sealed class WindowsTargetScannerTests
             expected,
             succeeded.Targets
                 .Select(static target => target.Bounds)
-                .Order()
+                .Order(PhysicalRect.LayoutOrder)
                 .ToArray());
         Assert.Equal(
             succeeded.Targets.Length,
@@ -555,7 +555,7 @@ public sealed class WindowsTargetScannerTests
             CancellationToken cancellationToken)
         {
             await process.StandardInput.WriteLineAsync(command);
-            await process.StandardInput.FlushAsync();
+            await process.StandardInput.FlushAsync(CancellationToken.None);
             var response = await process.StandardOutput.ReadLineAsync(
                 cancellationToken);
             Assert.Equal(expectedResponse, response);

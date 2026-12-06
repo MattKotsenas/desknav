@@ -152,7 +152,7 @@ public sealed class PointerOutputTests
     {
         try
         {
-            await worker.WaitAsync(TimeSpan.FromSeconds(5));
+            await worker.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         }
         catch (OperationCanceledException error) when (error.CancellationToken == token)
         {

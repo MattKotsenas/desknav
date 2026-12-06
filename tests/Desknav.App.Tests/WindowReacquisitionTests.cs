@@ -192,7 +192,7 @@ public sealed class WindowReacquisitionTests
 
         Assert.Equal(becomesForeground
             ? ["state", "focus:20", "manage:20", "focus:10", "retile"]
-            : new[] { "state", "focus:20", "retile" }, sweep.Effects);
+            : ["state", "focus:20", "retile"], sweep.Effects);
     }
 
     [Fact]
@@ -338,10 +338,11 @@ public sealed class WindowReacquisitionTests
         }
 
         internal Task RunAsync(CancellationToken token) =>
-            new WindowReacquisition(RunCommandAsync, NullLogger<WindowReacquisition>.Instance, this, SettleAsync, FocusGate)
+            new WindowReacquisition((cancellation, arguments) => RunCommandAsync(arguments, cancellation),
+                NullLogger<WindowReacquisition>.Instance, this, SettleAsync, FocusGate)
                 .RunAsync(token);
 
-        private Task<string> RunCommandAsync(CancellationToken token, string[] arguments)
+        private Task<string> RunCommandAsync(string[] arguments, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var command = Assert.Single(arguments);

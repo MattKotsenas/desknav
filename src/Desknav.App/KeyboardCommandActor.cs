@@ -65,7 +65,7 @@ internal sealed class KeyboardCommandActor : TraceableActor
                         }
                         break;
                     case KeyboardCommand.AppShortcut shortcut:
-                        desktop.SendShortcut(shortcut, stopping);
+                        desktop.SendShortcut(shortcut, cancellationToken: stopping);
                         break;
                     case KeyboardCommand.PlaySound sound:
                         localActions.PlaySound(sound.Sound);

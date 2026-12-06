@@ -72,7 +72,7 @@ internal sealed class PhysicalDesktop
         }
 
         Monitors = monitors
-            .OrderBy(static monitor => monitor.Bounds)
+            .OrderBy(static monitor => monitor.Bounds, PhysicalRect.LayoutOrder)
             .ThenBy(
                 static monitor =>
                     ((nint)monitor.Handle).ToInt64())
@@ -352,7 +352,7 @@ internal static class PerMonitorDpi
     }
 
     [SupportedOSPlatform("windows10.0.14393")]
-    private static Exception? Restore(
+    private static InvalidOperationException? Restore(
         DPI_AWARENESS_CONTEXT previous)
     {
         if (!PInvoke

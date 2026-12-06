@@ -70,7 +70,7 @@ internal partial class TeamsCallSurface
         return decision;
     }
 
-    internal bool IsSameCalendar(TeamsJoinWindow calendar, CancellationToken token)
+    internal static bool IsSameCalendar(TeamsJoinWindow calendar, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         return MatchesWindow(AutomationElement.FromHandle(calendar.Handle), calendar);

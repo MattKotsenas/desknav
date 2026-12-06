@@ -21,17 +21,17 @@ internal sealed class TeamsCallActor : TraceableActor
     private readonly TimeProvider _time;
 
     public TeamsCallActor(
-        TeamsCallSurface surface, KeyboardDesktop desktop, CancellationToken applicationStopping, TimeProvider time)
+        TeamsCallSurface surface, KeyboardDesktop desktop, TimeProvider time, CancellationToken applicationStopping)
         : this(token => HangUpAsync(surface, time, token),
-            (entryWindow, token) => JoinAsync(surface, desktop, entryWindow, time, token), applicationStopping, time)
+            (entryWindow, token) => JoinAsync(surface, desktop, entryWindow, time, token), time, applicationStopping)
     {
     }
 
     public TeamsCallActor(
         Func<CancellationToken, Task<string>> hangUp,
         Func<nint, CancellationToken, Task<string>> join,
-        CancellationToken applicationStopping,
-        TimeProvider time)
+        TimeProvider time,
+        CancellationToken applicationStopping)
     {
         _applicationStopping = applicationStopping;
         _time = time;
@@ -69,7 +69,7 @@ internal sealed class TeamsCallActor : TraceableActor
             return;
         }
 
-        var attempt = new LinkedDeadline(_applicationStopping, AttemptBudget, _time);
+        var attempt = new LinkedDeadline(AttemptBudget, _time, _applicationStopping);
         _attempts.Add(action, attempt);
         var token = attempt.Token;
         // UIA may block synchronously. Keep the slot until the call actually
@@ -111,7 +111,7 @@ internal sealed class TeamsCallActor : TraceableActor
             case TeamsJoinDecision.Refuse refusal:
                 return $"no action: {refusal.Reason}";
             case TeamsJoinDecision.UseCalendarSelection calendar:
-                return await JoinCalendarSelection(surface, desktop, calendar.Window, entryWindow, time, token)
+                return await JoinCalendarSelection(desktop, calendar.Window, entryWindow, time, token)
                     .ConfigureAwait(false);
             default:
                 throw new InvalidOperationException("Unknown Teams join result.");
@@ -119,7 +119,7 @@ internal sealed class TeamsCallActor : TraceableActor
     }
 
     internal static async Task<string> JoinCalendarSelection(
-        TeamsCallSurface surface, KeyboardDesktop desktop, TeamsJoinWindow calendar,
+        KeyboardDesktop desktop, TeamsJoinWindow calendar,
         nint entryWindow, TimeProvider time, CancellationToken token)
     {
         long? requestedAt = null;
@@ -128,7 +128,7 @@ internal sealed class TeamsCallActor : TraceableActor
         {
             if (foreground != entryWindow || entryWindow == 0)
                 return "no action: focus changed after command entry";
-            if (!surface.IsSameCalendar(calendar, token))
+            if (!TeamsCallSurface.IsSameCalendar(calendar, token))
                 return "no action: the calendar changed";
 
             var foregroundBeforeRequest = desktop.ForegroundHandle();
@@ -137,7 +137,7 @@ internal sealed class TeamsCallActor : TraceableActor
 
             requestedAt = time.GetTimestamp();
             token.ThrowIfCancellationRequested();
-            desktop.RequestForeground(calendar.Handle);
+            KeyboardDesktop.RequestForeground(calendar.Handle);
             if (!await WaitForCalendarForeground(desktop.ForegroundHandle, foregroundBeforeRequest, calendar.Handle,
                     time, requestedAt.Value, token).ConfigureAwait(false))
             {
@@ -145,14 +145,14 @@ internal sealed class TeamsCallActor : TraceableActor
             }
         }
 
-        if (!surface.IsSameCalendar(calendar, token))
+        if (!TeamsCallSurface.IsSameCalendar(calendar, token))
             return "no action: the calendar changed";
 
         Func<bool>? withinFocusBudget = requestedAt is { } start
             ? () => time.GetElapsedTime(start) < FocusBudget
             : null;
         var shortcut = new KeyboardCommand.AppShortcut(calendar.Handle, new(KeyboardKey.J, ShortcutModifiers.Control));
-        return desktop.SendShortcut(shortcut, token, withinFocusBudget)
+        return desktop.SendShortcut(shortcut, withinFocusBudget, token)
             ? "sent the join shortcut to the calendar"
             : "no action: the calendar was not foreground, a modifier was held, or the focus budget expired";
     }

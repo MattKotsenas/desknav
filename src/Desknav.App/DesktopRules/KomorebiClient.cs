@@ -26,7 +26,7 @@ internal class KomorebiClient
     {
         cancellationToken.ThrowIfCancellationRequested();
         var request = KomorebiRequest.FromArguments(arguments);
-        using var deadline = new LinkedDeadline(cancellationToken, RequestTimeout, _time);
+        using var deadline = new LinkedDeadline(RequestTimeout, _time, cancellationToken);
         var token = deadline.Token;
         try
         {

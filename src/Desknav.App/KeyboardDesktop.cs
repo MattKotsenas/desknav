@@ -51,13 +51,13 @@ internal partial class KeyboardDesktop
         };
     }
 
-    internal void RequestForeground(nint window) => _ = SetForegroundWindow(window);
+    internal static void RequestForeground(nint window) => _ = SetForegroundWindow(window);
 
     internal virtual nint ForegroundHandle() => GetForegroundWindow();
 
     internal bool SendShortcut(
-        KeyboardCommand.AppShortcut shortcut, CancellationToken cancellationToken = default,
-        Func<bool>? admit = null)
+        KeyboardCommand.AppShortcut shortcut, Func<bool>? admit = null,
+        CancellationToken cancellationToken = default)
     {
         // Never release a modifier owned by the physical keyboard just to
         // release and restore modifiers held by the user.
