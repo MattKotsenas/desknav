@@ -157,7 +157,7 @@ internal static class TargetLabelAllocator
     public static TargetMap Create(TargetSnapshot snapshot)
     {
         var orderedTargets = snapshot.Targets
-            .OrderBy(static target => target.Bounds)
+            .OrderBy(static target => target.Bounds, PhysicalRect.LayoutOrder)
             .ThenBy(static target => target.Id.Value)
             .ToArray();
         var length = RequiredLabelLength(orderedTargets.Length);

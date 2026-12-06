@@ -72,7 +72,7 @@ internal sealed class PhysicalDesktop
         }
 
         Monitors = monitors
-            .OrderBy(static monitor => monitor.Bounds)
+            .OrderBy(static monitor => monitor.Bounds, PhysicalRect.LayoutOrder)
             .ThenBy(
                 static monitor =>
                     ((nint)monitor.Handle).ToInt64())
