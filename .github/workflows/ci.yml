@@ -30,29 +30,35 @@ jobs:
           target: All
 
       - name: Desktop smoke
+        id: desktop-smoke
         timeout-minutes: 3
         shell: pwsh
-        run: |
-          dotnet run --project eng/build.csproj -- --target=DesktopSmoke --no-build=true
-          $result = $LASTEXITCODE
-          if ($result -ne 0) {
-            $report = 'artifacts/desktop-smoke/results.xml'
-            if (Test-Path $report) {
-              $tests = [xml](Get-Content $report -Raw)
-              foreach ($message in $tests.SelectNodes('//test/failure/message')) {
-                $escaped = $message.InnerText.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-                Write-Output "::error::$escaped"
-              }
-            }
-            exit $result
-          }
+        run: dotnet run --project eng/build.csproj -- --target=DesktopSmoke --no-build=true
+
+      - name: Summarize test results
+        if: ${{ !cancelled() }}
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        with:
+          name: Desknav test results
+          path: artifacts/test-results/**/*.trx
+          reporter: dotnet-trx
+          list-tests: failed
+          use-actions-summary: 'true'
+          fail-on-error: 'false'
+          fail-on-empty: ${{ steps.desktop-smoke.outcome == 'success' }}
+
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: artifacts/test-results/**/*.trx
+          if-no-files-found: ignore
 
       - name: Upload desktop smoke evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: desktop-smoke
-          path: |
-            artifacts/desktop-smoke/results.xml
-            artifacts/desktop-smoke/*.png
+          path: artifacts/desktop-smoke/*.png
           if-no-files-found: ignore

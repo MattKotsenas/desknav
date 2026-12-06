@@ -40,6 +40,10 @@ Run the repository verification for code or configuration changes:
 dotnet run --project eng\build.csproj
 ```
 
+Verification writes TRX reports under `artifacts/test-results/verify/`.
+In GitHub Actions, open the job summary for test counts and failure details.
+Download the `test-results` artifact for the full reports.
+
 For documentation-only changes, inspect links and rendered Markdown.
 
 ### Interactive Windows smoke tests
@@ -61,6 +65,7 @@ The keyboard and overlay smoke tests start the real Desknav host without
 keyboard configuration. They send simulated keystrokes to a fixture through
 the real hook and observe typing, cursor position, and on-screen labels. They
 do not measure physical keyboard input, pixel-perfect rendering, or
-production performance. Start with the failed assertion and process output.
-CI also annotates assertion failures from the xUnit report.
-Find that report and any fixture screenshots under `artifacts/desktop-smoke/`.
+production performance. Start with the failed assertion in the Actions
+summary or in `artifacts/test-results/desktop-smoke/`. Fixture screenshots,
+when available, stay under `artifacts/desktop-smoke/` and are uploaded
+separately.
