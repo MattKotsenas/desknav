@@ -4,28 +4,20 @@ on:
     branches: [feature/trace-ci-diagnosis]
 permissions:
   contents: read
+  actions: read
 jobs:
-  verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [1, 2]
+  failed-verify-output:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Verify and report failure output
+      - name: Report the failed Verify step from the original run
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          dotnet run --project eng/build.csproj -- --target=All 2>&1 | Tee-Object -FilePath verify.txt
-          $result = $LASTEXITCODE
-          if ($result -ne 0) {
-            $lines = Get-Content verify.txt
-            $failures = $lines | Select-String -Pattern 'error |\[FAIL\]|Failed!|Exception|Assert\.|Stack Trace:' -Context 1,8
-            $message = if ($failures) { ($failures | Out-String -Width 400) } else { ($lines | Select-Object -Last 45) -join "`n" }
-            $message = $message.Substring(0, [Math]::Min($message.Length, 28000))
-            Write-Output "::error::$($message.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A'))"
-          }
-          exit $result
+          gh api "repos/${{ github.repository }}/actions/jobs/145878880775/logs" > failed-verify.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = Get-Content failed-verify.txt
+          $failures = $lines | Select-String -Pattern 'error |\[FAIL\]|Failed!|Exception|Assert\.|Stack Trace:' -Context 1,8
+          $message = if ($failures) { ($failures | Out-String -Width 400) } else { ($lines | Select-Object -Last 55) -join "`n" }
+          $message = $message.Substring(0, [Math]::Min($message.Length, 28000))
+          Write-Output "::notice::$($message.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A'))"
