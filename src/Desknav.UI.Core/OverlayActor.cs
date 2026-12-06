@@ -2,13 +2,14 @@ using Akka.Actor;
 using Akka.Event;
 
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 
 namespace Desknav.UI;
 
 /// <summary>
 /// Owns preparation, activation, and lifetime of revisioned overlay scenes.
 /// </summary>
-public sealed class OverlayActor : ReceiveActor
+public sealed class OverlayActor : TraceableActor
 {
     private readonly IOverlayRenderer _renderer;
     private readonly ILoggingAdapter _log = Context.GetLogger();
@@ -303,13 +304,38 @@ public sealed class OverlayActor : ReceiveActor
     // exceptions thrown before an implementation returns a task.
     private async Task<IPreparedScene> PrepareSceneAsync(
         TargetPresentation presentation,
-        CancellationToken cancellationToken) =>
-        await _renderer
-            .PrepareAsync(presentation, cancellationToken)
-            .ConfigureAwait(false);
+        CancellationToken cancellationToken)
+    {
+        using var span = DesknavTrace.Start("desknav.hints.overlay.prepare");
+        try
+        {
+            return await _renderer.PrepareAsync(presentation, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            span?.SetTag("desknav.outcome", "canceled");
+            throw;
+        }
+        catch (Exception error)
+        {
+            DesknavTrace.Fail(span, error);
+            throw;
+        }
+    }
 
-    private async Task ActivateSceneAsync(IPreparedScene scene) =>
-        await _renderer.ActivateAsync(scene).ConfigureAwait(false);
+    private async Task ActivateSceneAsync(IPreparedScene scene)
+    {
+        using var span = DesknavTrace.Start("desknav.hints.overlay.apply");
+        try
+        {
+            await _renderer.ActivateAsync(scene).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            DesknavTrace.Fail(span, error);
+            throw;
+        }
+    }
 
     private static async Task DisposeResourceAsync(
         IAsyncDisposable resource) =>

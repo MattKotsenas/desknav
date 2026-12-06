@@ -3,6 +3,8 @@ using System.Collections.Immutable;
 using Akka.Actor;
 using Akka.Event;
 
+using Desknav.ControlPlane.Diagnostics;
+
 namespace Desknav.ControlPlane;
 
 /// <summary>
@@ -10,7 +12,7 @@ namespace Desknav.ControlPlane;
 /// Automation boundary. Reports successful and expected-failure outcomes
 /// to its parent.
 /// </summary>
-public sealed class TargetDiscoveryActor : ReceiveActor
+public sealed class TargetDiscoveryActor : TraceableActor
 {
     internal const int MaximumConcurrentOperations = 2;
 
@@ -22,7 +24,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         TargetDiscoveryRequestId,
         DiscoveryOperation> _operations = [];
     private readonly HashSet<Task> _releases = [];
-    private TargetDiscoveryRequestId? _pendingRequestId;
+    private (TargetDiscoveryRequestId RequestId, Action<TargetDiscoveryRequestId> Start)? _pending;
     private bool _isTerminating;
     private bool _isUnavailable;
 
@@ -79,7 +81,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         }
 
         if (_operations.ContainsKey(discover.RequestId)
-            || _pendingRequestId == discover.RequestId)
+            || _pending?.RequestId == discover.RequestId)
         {
             StopApplication(
                 new InvalidOperationException(
@@ -92,15 +94,15 @@ public sealed class TargetDiscoveryActor : ReceiveActor
 
         if (_operations.Count >= MaximumConcurrentOperations)
         {
-            if (_pendingRequestId is { } supersededRequestId)
+            if (_pending is { } superseded)
             {
                 _coordinator.Tell(
                     new TargetDiscoveryCompleted(
-                        supersededRequestId,
+                        superseded.RequestId,
                         new TargetDiscoveryResult.Failed()));
             }
 
-            _pendingRequestId = discover.RequestId;
+            _pending = (discover.RequestId, DesknavTrace.BindDelivery<TargetDiscoveryRequestId>(StartDiscovery));
             return;
         }
 
@@ -120,7 +122,10 @@ public sealed class TargetDiscoveryActor : ReceiveActor
                 requestId,
                 cancellation.Token));
         var operation =
-            new DiscoveryOperation(cancellation, timeout, execution);
+            new DiscoveryOperation(cancellation, timeout, execution)
+            {
+                ReportTimeout = DiscoveryTracing.BindTimeoutReporter(),
+            };
         _operations.Add(requestId, operation);
         execution.PipeTo(
             Self,
@@ -131,9 +136,9 @@ public sealed class TargetDiscoveryActor : ReceiveActor
 
     private void Handle(CancelTargetDiscovery cancel)
     {
-        if (_pendingRequestId == cancel.RequestId)
+        if (_pending?.RequestId == cancel.RequestId)
         {
-            _pendingRequestId = null;
+            _pending = null;
             return;
         }
 
@@ -229,6 +234,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
             return;
         }
 
+        operation.ReportTimeout?.Invoke("scan");
         BecomeUnavailable(
             timedOut.RequestId,
             "Target discovery request {0} exceeded its operation timeout.");
@@ -247,6 +253,7 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         }
 
         operation.CancellationExpired = true;
+        operation.ReportTimeout?.Invoke("cancellation");
         if (_operations.Count >= MaximumConcurrentOperations
             && _operations.Values.All(
                 current => current.CancellationExpired))
@@ -282,13 +289,13 @@ public sealed class TargetDiscoveryActor : ReceiveActor
                     new TargetDiscoveryResult.Failed()));
         }
 
-        if (_pendingRequestId is { } pendingRequestId)
+        if (_pending is { } pending)
         {
             _coordinator.Tell(
                 new TargetDiscoveryCompleted(
-                    pendingRequestId,
+                    pending.RequestId,
                     new TargetDiscoveryResult.Failed()));
-            _pendingRequestId = null;
+            _pending = null;
         }
     }
 
@@ -340,13 +347,13 @@ public sealed class TargetDiscoveryActor : ReceiveActor
 
     private void StartPendingDiscovery()
     {
-        if (_pendingRequestId is not { } requestId)
+        if (_pending is not { } pending)
         {
             return;
         }
 
-        _pendingRequestId = null;
-        StartDiscovery(requestId);
+        _pending = null;
+        pending.Start(pending.RequestId);
     }
 
     private void ReleaseOperation(
@@ -424,13 +431,26 @@ public sealed class TargetDiscoveryActor : ReceiveActor
         TargetDiscoveryRequestId requestId,
         CancellationToken cancellationToken)
     {
-        var result = await _discovery
-            .DiscoverAsync(cancellationToken)
-            .ConfigureAwait(false);
-        return new DiscoveryFinished(
-            requestId,
-            cancellationToken.IsCancellationRequested,
-            result);
+        using var span = DesknavTrace.Start("desknav.hints.discover");
+        try
+        {
+            var result = await _discovery.DiscoverAsync(cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                span?.SetTag("desknav.outcome", "canceled");
+            else if (result is TargetDiscoveryResult.Failed)
+                span?.SetTag("desknav.outcome", "unavailable");
+            return new DiscoveryFinished(requestId, cancellationToken.IsCancellationRequested, result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            span?.SetTag("desknav.outcome", "canceled");
+            throw;
+        }
+        catch (Exception error)
+        {
+            DesknavTrace.Fail(span, error);
+            throw;
+        }
     }
 
     /// <summary>
@@ -500,6 +520,8 @@ public sealed class TargetDiscoveryActor : ReceiveActor
             _timeout = timeout;
             Execution = execution;
         }
+
+        public Action<string>? ReportTimeout { get; init; }
 
         public bool CancellationRequested { get; private set; }
 
