@@ -1,0 +1,8 @@
+namespace Desknav.ControlPlane.Tests;
+
+public sealed class ReportingProbe
+{
+    [Fact]
+    public void IntentionalFailureReachesActionsSummary() =>
+        Assert.Fail("TRX verification: assertion message must survive");
+}

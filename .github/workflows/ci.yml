@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - main
+      - feature/test-reporting-verification
 
 permissions:
   contents: read
@@ -15,6 +15,10 @@ concurrency:
 
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [pass, assertion, build-error]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +27,15 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Inject verification-only failure
+        if: matrix.scenario != 'pass'
+        shell: pwsh
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: Copy-Item ".verification/$env:SCENARIO.cs.txt" tests/Desknav.ControlPlane.Tests/ReportingProbe.cs
+
       - name: Verify
+        id: verify
         uses: cake-build/cake-action@d218f1133bb74a1df0b08c89cfd8fc100c09e1a0 # v3.0.1
         with:
           project-path: eng/build.csproj
@@ -36,6 +48,7 @@ jobs:
         run: dotnet run --project eng/build.csproj -- --target=DesktopSmoke --no-build=true
 
       - name: Summarize test results
+        id: report
         if: ${{ !cancelled() }}
         uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
         with:
@@ -46,6 +59,17 @@ jobs:
           use-actions-summary: 'true'
           fail-on-error: 'false'
           fail-on-empty: ${{ steps.desktop-smoke.outcome == 'success' }}
+
+      - name: Verify failure reporting contract
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          SMOKE_OUTCOME: ${{ steps.desktop-smoke.outcome }}
+          REPORT_OUTCOME: ${{ steps.report.outcome }}
+          SUMMARY_PATH: ${{ steps.report.outputs.summary_file }}
+        run: ./.verification/Check-Reports.ps1
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
