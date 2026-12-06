@@ -30,7 +30,7 @@ jobs:
             exit 1
           }
           $lines = Get-Content original.txt
-          $failures = $lines | Select-String -Pattern 'error |\[FAIL\]|Failed!|Exception|Assert\.|Stack Trace:' -Context 1,8
+          $failures = $lines | Select-String -Pattern 'keyboard-presentation|RoutingTests|DeadLetter|unstarted|dropped|terminated prematurely|thread pool' -Context 1,2
           $message = if ($failures) { ($failures | Out-String -Width 400) } else { ($lines | Select-Object -Last 55) -join "`n" }
           $message = $message.Substring(0, [Math]::Min($message.Length, 28000))
           Write-Output "::notice::$($message.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A'))"
