@@ -288,12 +288,14 @@ public sealed partial class DesktopOverlayTests
     }
 
     [DesktopFact]
-    public Task RealHookSelectsAnOnScreenHintAndMovesWithoutClicking() => ExerciseHintRoundAsync(false);
+    public Task RealHookSelectsAnOnScreenHintAndMovesWithoutClicking() =>
+        ExerciseHintRoundAsync(trace: false, nameof(RealHookSelectsAnOnScreenHintAndMovesWithoutClicking));
 
     [DesktopFact]
-    public Task RealHookExportsHintStagesAndKeyEvents() => ExerciseHintRoundAsync(true);
+    public Task RealHookExportsHintStagesAndKeyEvents() =>
+        ExerciseHintRoundAsync(trace: true, nameof(RealHookExportsHintStagesAndKeyEvents));
 
-    private async Task ExerciseHintRoundAsync(bool trace)
+    private async Task ExerciseHintRoundAsync(bool trace, string testName)
     {
         Assert.True(Environment.UserInteractive, "Run desktop smoke in a logged-in Windows session.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -375,7 +377,7 @@ public sealed partial class DesktopOverlayTests
                     var shown = await ReadDesktopAsync(() => VisibleText(Environment.ProcessId, fixtureBounds), token);
                     Assert.Contains(label.Label.Value, shown);
                     Assert.Equal(window, GetForegroundWindow());
-                    Capture(fixtureBounds, "labels");
+                    CaptureScreenshot(fixtureBounds, $"{testName}-labels.png");
 
                     var bounds = label.Target.Bounds;
                     var destination = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);

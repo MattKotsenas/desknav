@@ -116,7 +116,7 @@ public sealed partial class DesktopOverlayTests(ITestOutputHelper output)
         await process.WaitForExitAsync().WaitAsync(ObservationTimeout);
     }
 
-    private void Capture(Rect bounds, string stage)
+    private void CaptureScreenshot(Rect bounds, string fileName)
     {
         var directory = Environment.GetEnvironmentVariable("DESKNAV_DESKTOP_SMOKE_ARTIFACTS");
         if (directory is null || bounds.IsEmpty)
@@ -131,13 +131,14 @@ public sealed partial class DesktopOverlayTests(ITestOutputHelper output)
             using var graphics = System.Drawing.Graphics.FromImage(bitmap);
             graphics.CopyFromScreen((int)bounds.X, (int)bounds.Y, 0, 0, bitmap.Size);
             bitmap.Save(
-                Path.Combine(directory, $"overlay-{stage}.png"),
+                Path.Combine(directory, fileName),
                 System.Drawing.Imaging.ImageFormat.Png);
+            output.WriteLine($"Screenshot next to the TRX: {fileName}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
             or ExternalException or ArgumentException)
         {
-            output.WriteLine($"Could not save {stage} screenshot: {error.Message}");
+            output.WriteLine($"Could not save screenshot {fileName}: {error.Message}");
         }
     }
 
