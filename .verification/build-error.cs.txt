@@ -1,0 +1,1 @@
+#error TRX verification: build error must stay visible without a report
