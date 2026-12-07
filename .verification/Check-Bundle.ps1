@@ -16,9 +16,9 @@ foreach ($testName in 'RealHookSelectsAnOnScreenHintAndMovesWithoutClicking', 'R
     $image = "$testName-labels.png"
     $matching = @($tests | Where-Object { $_.GetAttribute('testName').EndsWith(".$testName") })
     Require ($matching.Count -eq 1) "Missing passing result for $testName."
-    $stdout = $matching[0].SelectSingleNode(".//*[local-name()='StdOut']")
-    Require ($null -ne $stdout -and $stdout.InnerText.Contains("Screenshot next to the TRX: $image")) "The TRX does not associate $image with $testName."
+    $output = $matching[0].SelectSingleNode(".//*[local-name()='TextMessages']")
+    Require ($null -ne $output -and $output.InnerText.Contains("Screenshot next to the TRX: $image")) "The TRX does not associate $image with $testName."
     $data = [IO.File]::ReadAllBytes((Join-Path $smoke $image))
-    Require ($data.Length -gt 8 -and [Convert]::ToHexString($data[0..7]) -eq '89504E470D0A1A0A') "$image is not a PNG."
+    Require ($data.Length -gt 8 -and [Convert]::ToHexString([byte[]]($data[0..7])) -eq '89504E470D0A1A0A') "$image is not a PNG."
 }
 Write-Output '::notice::Downloaded one bundle: application binary, six TRX files, and two test-named PNGs referenced by their own test output. No obj.'
