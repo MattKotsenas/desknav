@@ -15,10 +15,13 @@ Require ($verify.Count -eq 5) "Expected five independent project reports; got $(
 Require (Test-Path -LiteralPath $env:SUMMARY_PATH) 'Test Reporter did not write a summary.'
 $summary = Get-Content -LiteralPath $env:SUMMARY_PATH -Raw
 $documents = @($verify | ForEach-Object { [xml](Get-Content -LiteralPath $_.FullName -Raw) })
-$testClasses = @($documents | ForEach-Object { $_.SelectNodes("//*[local-name()='TestMethod']") | ForEach-Object { $_.GetAttribute('className') } })
+$reportedAssemblies = @($documents | ForEach-Object {
+    $method = $_.SelectSingleNode("//*[local-name()='TestMethod']")
+    [IO.Path]::GetFileName($method.GetAttribute('codeBase'))
+})
 $projects = 'App', 'ControlPlane', 'UI.Core', 'UI.Wpf', 'UIAutomation'
 foreach ($project in $projects) {
-    Require ([bool]($testClasses -like "Desknav.$project.Tests.*")) "No tests from Desknav.$project.Tests appeared in TRX."
+    Require ($reportedAssemblies -contains "Desknav.$project.Tests.dll") "No report for Desknav.$project.Tests. Found: $($reportedAssemblies -join ', ')."
 }
 Require ($summary.Contains('Test suite') -and $summary.Contains('Desknav.ControlPlane.Tests')) 'Summary lacks identifiable suites.'
 $failedTests = @($documents | ForEach-Object { $_.SelectNodes("//*[local-name()='UnitTestResult' and @outcome='Failed']") })

@@ -69,7 +69,13 @@ jobs:
           SMOKE_OUTCOME: ${{ steps.desktop-smoke.outcome }}
           REPORT_OUTCOME: ${{ steps.report.outcome }}
           SUMMARY_PATH: ${{ steps.report.outputs.summary_file }}
-        run: ./.verification/Check-Reports.ps1
+        run: |
+          try {
+            ./.verification/Check-Reports.ps1
+          } catch {
+            Write-Output "::error::$($_.Exception.Message)"
+            exit 1
+          }
 
       - name: Upload test reports
         if: ${{ !cancelled() }}
