@@ -14,7 +14,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $status = curl.exe -sS --max-time 20 -D redirect.txt -o api-response.txt -w '%{http_code}' -H "Authorization: Bearer $env:GH_TOKEN" "${{ github.api_url }}/repos/${{ github.repository }}/actions/jobs/145896689318/logs"
+          $status = curl.exe -sS --max-time 20 -D redirect.txt -o api-response.txt -w '%{http_code}' -H "Authorization: Bearer $env:GH_TOKEN" "${{ github.api_url }}/repos/${{ github.repository }}/actions/jobs/146787974239/logs"
           if ($LASTEXITCODE -ne 0 -or $status -ne '302') {
             Write-Output "::error::GitHub job log API returned HTTP $status."
             exit 1
