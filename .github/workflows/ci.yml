@@ -40,25 +40,19 @@ jobs:
         uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
         with:
           name: Desknav test results
-          path: artifacts/test-results/**/*.trx
+          path: artifacts/**/*.trx
           reporter: dotnet-trx
           list-tests: failed
           use-actions-summary: 'true'
           fail-on-error: 'false'
           fail-on-empty: ${{ steps.desktop-smoke.outcome == 'success' }}
 
-      - name: Upload test reports
+      - name: Upload artifacts
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
-          path: artifacts/test-results/**/*.trx
-          if-no-files-found: ignore
-
-      - name: Upload desktop smoke evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-smoke
-          path: artifacts/desktop-smoke/*.png
+          name: artifacts
+          path: |
+            artifacts/
+            !artifacts/obj/**
           if-no-files-found: ignore

@@ -7,7 +7,6 @@ var target = Argument("target", allTarget);
 Task(testTarget)
     .Does(() =>
 {
-    var resultsDirectory = MakeAbsolute(Directory("./artifacts/test-results/verify"));
     var exitCode = StartProcess(
         "dotnet",
         new ProcessSettings
@@ -18,8 +17,7 @@ Task(testTarget)
                 .AppendQuoted("desknav.slnx")
                 .Append("--configuration")
                 .Append("Release")
-                .Append("--results-directory").AppendQuoted(resultsDirectory.FullPath)
-                .Append("--report-trx"),
+                .Append("--report-xunit-trx"),
         });
 
     if (exitCode != 0)
@@ -33,8 +31,6 @@ Task(desktopSmokeTarget)
     .Does(() =>
 {
     var resultsDirectory = MakeAbsolute(Directory("./artifacts/test-results/desktop-smoke"));
-    var screenshotDirectory = MakeAbsolute(Directory("./artifacts/desktop-smoke"));
-    EnsureDirectoryExists(screenshotDirectory);
     var arguments = new ProcessArgumentBuilder()
         .Append("test")
         .Append("--project")
@@ -56,11 +52,11 @@ Task(desktopSmokeTarget)
                 .Append("--parallel").Append("none")
                 .Append("--minimum-expected-tests").Append("1")
                 .Append("--results-directory").AppendQuoted(resultsDirectory.FullPath)
-                .Append("--report-trx")
-                .Append("--report-trx-filename").AppendQuoted("desktop-smoke.trx"),
+                .Append("--report-xunit-trx")
+                .Append("--report-xunit-trx-filename").AppendQuoted("desktop-smoke.trx"),
             EnvironmentVariables = new Dictionary<string, string>
             {
-                ["DESKNAV_DESKTOP_SMOKE_ARTIFACTS"] = screenshotDirectory.FullPath,
+                ["DESKNAV_DESKTOP_SMOKE_ARTIFACTS"] = resultsDirectory.FullPath,
             },
         });
 
