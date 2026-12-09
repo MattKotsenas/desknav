@@ -52,11 +52,33 @@ internal sealed record KomorebiNotificationJson(
     {
         public override NotificationEvent Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            var json = KomorebiJsonContext.Default;
-            var evt = reader.TokenType == JsonTokenType.String
-                ? new BareEvent(JsonSerializer.Deserialize(ref reader, json.String)!)
-                : JsonSerializer.Deserialize(ref reader, json.TaggedEvent);
-            return new NotificationEvent(evt ?? throw new JsonException("Missing Komorebi event."));
+            if (reader.TokenType == JsonTokenType.String)
+                return new NotificationEvent(new BareEvent(reader.GetString()!));
+
+            var start = reader;
+            var evt = JsonSerializer.Deserialize(ref reader, KomorebiJsonContext.Default.TaggedEvent);
+            if (evt is null || (evt.GetType() == typeof(TaggedEvent) && !HasStringTag(start)))
+                throw new JsonException("Missing or invalid Komorebi event tag.");
+
+            return new NotificationEvent(evt);
+        }
+
+        // STJ uses the base type both for unknown tags and for objects without a tag.
+        // Only the former can supply the initial snapshot.
+        private static bool HasStringTag(Utf8JsonReader reader)
+        {
+            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            {
+                var isTag = reader.ValueTextEquals("type"u8);
+                if (!reader.Read())
+                    return false;
+                if (isTag)
+                    return reader.TokenType == JsonTokenType.String;
+
+                reader.Skip();
+            }
+
+            return false;
         }
 
         public override void Write(Utf8JsonWriter writer, NotificationEvent value, JsonSerializerOptions options) =>

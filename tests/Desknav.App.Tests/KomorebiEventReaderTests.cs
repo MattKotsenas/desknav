@@ -31,6 +31,9 @@ public sealed class KomorebiEventReaderTests
                 await WriteFramesAsync(first, stop.Token,
                     "{broken",
                     """{"event":{"type":"\uDEAD"}}""",
+                    """{"event":"\uDEAD","state":{"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{},"state":{"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{"type":3},"state":{"monitors":{"focused":0,"elements":[]}}}""",
                     $$"""{"event":{"type":"AddSubscriberPipe","content":"{{firstName}}"},"state":{{FocusedState}}}""",
                     Frame("Hide", "ObjectHide", 41, emptyState),
                     Frame("Show", "ObjectShow", 42, emptyState),
@@ -93,7 +96,13 @@ public sealed class KomorebiEventReaderTests
             Assert.NotEqual(firstName, secondName);
 
             await using var second = await ConnectAsync(secondName, stop.Token);
-            await WriteFramesAsync(second, stop.Token, Frame("Show", "ObjectShow", 43, null));
+            await WriteFramesAsync(second, stop.Token,
+                """{"event":{"type":"FutureEvent","content":{"unknown":"format"}},"state":{"monitors":{"focused":0,"elements":[]}}}""",
+                Frame("Show", "ObjectShow", 43, null));
+            var seed = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
+            Assert.Equal("Unknown", seed.Kind);
+            Assert.NotNull(seed.State);
+
             var next = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
             Assert.Equal("Show", next.Kind);
             Assert.Equal((nint)43, next.Window?.Handle);

@@ -79,5 +79,4 @@ internal sealed record KomorebiRgb(byte R, byte G, byte B);
 [JsonSerializable(typeof(KomorebiJson.Window))]
 [JsonSerializable(typeof(KomorebiJson.PauseState))]
 [JsonSerializable(typeof(KomorebiJson.GlobalState))]
-[JsonSerializable(typeof(string))]
 internal sealed partial class KomorebiJsonContext : JsonSerializerContext;
