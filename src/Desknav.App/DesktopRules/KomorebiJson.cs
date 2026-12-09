@@ -7,11 +7,11 @@ namespace Desknav.App.DesktopRules;
 // Only the fields Desknav reads from Komorebi v0.1.41.
 internal static class KomorebiJson
 {
-    internal sealed record State(Ring<Monitor> Monitors, JsonElement IsPaused = default);
+    internal sealed record State(Ring<Monitor> Monitors, JsonElement? IsPaused = null);
 
     internal sealed record Ring<T>(ulong Focused, T?[] Elements) where T : class;
 
-    internal sealed record Monitor(Ring<Workspace> Workspaces, JsonElement Size = default);
+    internal sealed record Monitor(Ring<Workspace> Workspaces, JsonElement? Size = null);
 
     internal sealed record Workspace(
         string Layer,
@@ -27,7 +27,7 @@ internal static class KomorebiJson
     // The wire names right and bottom are extents, not opposite edges.
     internal sealed record Bounds(int Left, int Top, int Right, int Bottom);
 
-    internal sealed record PauseState(JsonElement IsPaused = default);
+    internal sealed record PauseState(JsonElement? IsPaused = null);
 
     internal sealed record GlobalState(Dictionary<string, JsonElement> BorderColours);
 
@@ -61,7 +61,8 @@ internal static class KomorebiJson
         return new KomorebiWindow((nint)window.Hwnd, window.Exe ?? string.Empty, window.Title ?? string.Empty);
     }
 
-    internal static bool? ReadBoolean(JsonElement value) => value.ValueKind switch
+    // A pause value of the wrong JSON type is unknown, not false.
+    internal static bool? ReadBoolean(JsonElement? value) => value?.ValueKind switch
     {
         JsonValueKind.True => true,
         JsonValueKind.False => false,
@@ -69,14 +70,14 @@ internal static class KomorebiJson
     };
 
     // One malformed optional record doesn't invalidate the surrounding snapshot.
-    internal static T? ReadOptional<T>(JsonElement element, JsonTypeInfo<T> type) where T : class
+    internal static T? ReadOptional<T>(JsonElement? element, JsonTypeInfo<T> type) where T : class
     {
-        if (element.ValueKind != JsonValueKind.Object)
+        if (element is not { ValueKind: JsonValueKind.Object } value)
             return null;
 
         try
         {
-            return element.Deserialize(type);
+            return value.Deserialize(type);
         }
         catch (JsonException)
         {
