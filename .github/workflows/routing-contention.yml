@@ -1,0 +1,32 @@
+name: Routing contention comparison
+on:
+  push:
+    branches: [feature/routing-timeout-probe]
+    paths:
+      - .github/workflows/routing-contention.yml
+      - .verification/Invoke-RoutingContention.ps1
+permissions:
+  contents: read
+jobs:
+  contention:
+    timeout-minutes: 12
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [observed, traced]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Run concurrent control-plane suites
+        shell: pwsh
+        env:
+          ROUTING_PROBE_MODE: ${{ matrix.mode }}
+        run: ./.verification/Invoke-RoutingContention.ps1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: routing-contention-${{ matrix.mode }}
+          path: routing-contention/
