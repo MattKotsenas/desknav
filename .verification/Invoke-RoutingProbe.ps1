@@ -8,7 +8,7 @@ $rounds = 10
 for ($i = 1; $i -le $rounds; $i++) {
     $destination = Join-Path $results "round-$i"
     New-Item -ItemType Directory -Path $destination | Out-Null
-    $options = @('--configuration', 'Release', '--report-xunit-trx', '--results-directory', $destination)
+    $options = @('--configuration', 'Release', '--report-xunit-trx')
     if ($i -gt 1) { $options += '--no-build' }
     if ($mode -eq 'isolated') {
         $options += @('--project', 'tests/Desknav.ControlPlane.Tests', '--filter-method', '*.KeyboardMapIsPublishedOnlyOnceForTheMatchingOverlayAcknowledgment')
@@ -19,9 +19,11 @@ for ($i = 1; $i -le $rounds; $i++) {
     $code = $LASTEXITCODE
     if ($code -ne 0) { $failures++ }
     $method = 'Desknav.ControlPlane.Tests.NavigationCoordinatorRoutingTests.KeyboardMapIsPublishedOnlyOnceForTheMatchingOverlayAcknowledgment'
-    $matchesForMethod = @(Get-ChildItem $destination -Filter *.trx | ForEach-Object {
+    $matchesForMethod = @(Get-ChildItem artifacts/bin -Recurse -Filter *.trx | ForEach-Object {
         $trx = [xml](Get-Content $_.FullName -Raw)
         $trx.SelectNodes("//*[local-name()='UnitTestResult' and @testName='$method']")
+        $suite = $_.Directory.Parent.Parent.Name
+        Move-Item -LiteralPath $_.FullName -Destination (Join-Path $destination "$suite.trx")
     })
     if ($matchesForMethod.Count -ne 1) {
         Write-Output "::error::Round ${i}: expected one routing result, got $($matchesForMethod.Count), test exit $code"
