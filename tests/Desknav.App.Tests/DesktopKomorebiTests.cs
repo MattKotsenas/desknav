@@ -81,6 +81,36 @@ public sealed class DesktopKomorebiTests
             {
                 var seeded = await events.Reader.ReadAsync(token);
                 Assert.NotEmpty(Assert.IsType<KomorebiState>(seeded.State).MonitorBounds);
+                var testOutput = new DirectoryInfo(AppContext.BaseDirectory);
+                var fixturePath = Path.Combine(testOutput.Parent!.Parent!.FullName,
+                    "Desknav.UIAutomation.Fixture", testOutput.Name, "Desknav.UIAutomation.Fixture.exe");
+                using (var fixture = Process.Start(new ProcessStartInfo(fixturePath) { UseShellExecute = false })
+                    ?? throw new InvalidOperationException("Could not start the WPF fixture."))
+                {
+                    try
+                    {
+                        KomorebiEvent shown;
+                        do
+                        {
+                            shown = await events.Reader.ReadAsync(token);
+                        }
+                        while (!string.Equals(shown.Window?.Executable, "Desknav.UIAutomation.Fixture.exe",
+                            StringComparison.OrdinalIgnoreCase));
+
+                        Assert.NotEqual(0, shown.Window!.Handle);
+                        if (Environment.GetEnvironmentVariable("DESKNAV_WIRE_CAPTURE") is { } capture)
+                        {
+                            var live = await client.RunAsync(token, "state");
+                            File.WriteAllText(Path.Combine(capture, "fixture-state.json"), live);
+                        }
+                    }
+                    finally
+                    {
+                        if (!fixture.HasExited)
+                            fixture.Kill();
+                        await fixture.WaitForExitAsync(TestContext.Current.CancellationToken);
+                    }
+                }
 
                 using var border = new WindowModeBorder(client, NullLogger<WindowModeBorder>.Instance, TimeProvider.System);
                 await border.StartAsync(token);
