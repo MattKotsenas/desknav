@@ -51,6 +51,8 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
                     {
                         if (ParseEvent(line, includeSeed: !hasSnapshot) is { } notification)
                         {
+                            if (Environment.GetEnvironmentVariable("DESKNAV_WIRE_CAPTURE") is { } folder)
+                                File.AppendAllText(Path.Combine(folder, "events.jsonl"), line + "\n");
                             cancellationToken.ThrowIfCancellationRequested();
                             await receive(notification, cancellationToken);
                             hasSnapshot |= notification.State is not null;

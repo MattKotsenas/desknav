@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Text.Json;
 using System.Threading.Channels;
 
@@ -58,6 +59,12 @@ public sealed class DesktopKomorebiTests
                 {
                     await Task.Delay(TimeSpan.FromMilliseconds(200), token);
                 }
+            }
+
+            if (Environment.GetEnvironmentVariable("DESKNAV_WIRE_CAPTURE") is { } folder)
+            {
+                File.WriteAllText(Path.Combine(folder, "state.json"), state);
+                File.WriteAllText(Path.Combine(folder, "global-state.json"), await client.RunAsync(token, "global-state"));
             }
 
             Assert.NotEmpty(KomorebiState.Parse(state).MonitorBounds);

@@ -1,0 +1,54 @@
+name: Verify Komorebi JSON on Windows
+on:
+  push:
+    branches: [feature/komorebi-json-verification]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Prepare isolated Komorebi v0.1.41
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP/komorebi.zip"
+          Invoke-WebRequest 'https://github.com/LGUG2Z/komorebi/releases/download/v0.1.41/komorebi-0.1.41-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '838b1cbe551dbfada306a91e23fd536f8cea059ff619ad98495379e5228055b9') {
+            throw 'The Komorebi archive did not match its pinned SHA-256.'
+          }
+          Expand-Archive $zip "$env:RUNNER_TEMP/komorebi"
+          Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebic.exe | Remove-Item
+          if (Get-Command komorebic.exe -ErrorAction SilentlyContinue) {
+            throw 'The verification runner must not have komorebic.exe on PATH.'
+          }
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebi.exe | Select-Object -First 1
+          if (!$exe) { throw 'Komorebi is missing.' }
+          "DESKNAV_SMOKE_KOMOREBI_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Verify and exercise the live wire
+        shell: pwsh
+        run: |
+          dotnet test --project tests/Desknav.App.Tests -c Release --report-xunit-trx --report-xunit-trx-filename tests.trx --results-directory "$PWD/wire-results"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:DESKNAV_WIRE_CAPTURE = "$PWD/wire-results"
+          dotnet test --project tests/Desknav.App.Tests -c Release --no-build --explicit only --filter-method '*.ReadsLiveKomorebiStateAndEventsAndRestoresBorderColours' --minimum-expected-tests 1 --report-xunit-trx --report-xunit-trx-filename live.trx --results-directory "$PWD/wire-results"
+          exit $LASTEXITCODE
+      - name: Report TRX outcomes
+        if: ${{ !cancelled() }}
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525
+        with:
+          name: Live JSON verification
+          path: wire-results/*.trx
+          reporter: dotnet-trx
+          list-tests: failed
+          use-actions-summary: 'true'
+          fail-on-error: 'false'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: wire-results
+          path: wire-results/
