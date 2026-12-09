@@ -74,6 +74,58 @@ public sealed class KomorebiStateTests
         Assert.Equal(new PhysicalRect?[] { null, new(-1920, -80, 1920, 1080) }, state.MonitorBounds);
     }
 
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(", \"is_paused\": null", null)]
+    [InlineData(", \"is_paused\": \"true\"", null)]
+    [InlineData(", \"is_paused\": false", false)]
+    [InlineData(", \"is_paused\": true", true)]
+    public void MissingOrMalformedOptionalValuesDoNotCorruptTheSnapshot(string pausedField, bool? paused)
+    {
+        var state = KomorebiState.Parse($$"""
+            { "monitors": { "focused": 0, "elements": [
+                { "size": { "top": 0, "right": 1920, "bottom": 1080 }, "workspaces": {
+                    "focused": 0, "elements": [{
+                        "layer": "Tiling",
+                        "containers": { "focused": 0, "elements": [
+                            { "windows": { "focused": 0, "elements": [{ "hwnd": 42, "exe": null }] } }
+                        ] },
+                        "floating_windows": { "focused": 0, "elements": [] }
+                    }]
+                } },
+                { "size": { "left": 0, "top": 0, "right": "1920", "bottom": 1080 },
+                  "workspaces": { "focused": 0, "elements": [] } },
+                { "size": { "left": 0, "top": 0, "right": 0, "bottom": 1080 },
+                  "workspaces": { "focused": 0, "elements": [] } }
+            ] } {{pausedField}} }
+            """);
+
+        Assert.Equal(paused, state.IsPaused);
+        Assert.Equal(new PhysicalRect?[] { null, null, null }, state.MonitorBounds);
+        Assert.Equal(new KomorebiWindow(42, "", ""), Assert.Single(state.Windows));
+        Assert.Equal((nint)42, state.FocusedTile);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(ulong.MaxValue)]
+    public void AnOutOfRangeFocusDoesNotSelectAWindow(ulong focus)
+    {
+        var state = KomorebiState.Parse(FormattableString.Invariant($$"""
+            { "monitors": { "focused": {{focus}}, "elements": [
+                { "workspaces": { "focused": 0, "elements": [{
+                    "layer": "Floating",
+                    "containers": { "focused": 0, "elements": [] },
+                    "floating_windows": { "focused": 0, "elements": [{ "hwnd": 42 }] }
+                }] } }
+            ] } }
+            """));
+
+        Assert.Equal((nint)42, Assert.Single(state.Windows).Handle);
+        Assert.Null(state.FocusedHandle);
+        Assert.Null(state.FocusedTile);
+    }
+
     [Fact]
     public void AValidEmptyRingHasNoTrackedOrFocusedWindows()
     {
@@ -89,6 +141,8 @@ public sealed class KomorebiStateTests
     [InlineData("{")]
     [InlineData("{}")]
     [InlineData("""{ "monitors": { "elements": [] } }""")]
+    [InlineData("""{ "monitors": { "focused": -1, "elements": [] } }""")]
+    [InlineData("""{ "monitors": { "focused": 0, "elements": null } }""")]
     [InlineData("""{ "monitors": { "focused": 0, "elements": [null] } }""")]
     [InlineData("""{ "monitors": { "focused": 0, "elements": [{ "workspaces": {} }] } }""")]
     [InlineData("""

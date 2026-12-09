@@ -4,6 +4,7 @@ on:
     branches: [feature/komorebi-json-verification]
 permissions:
   contents: read
+  actions: read
 jobs:
   verify:
     runs-on: windows-latest
@@ -29,9 +30,17 @@ jobs:
           $exe = Get-ChildItem "$env:RUNNER_TEMP/komorebi" -Recurse -Filter komorebi.exe | Select-Object -First 1
           if (!$exe) { throw 'Komorebi is missing.' }
           "DESKNAV_SMOKE_KOMOREBI_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Download v0.1.41 baseline captures
+        uses: actions/download-artifact@v4
+        with:
+          name: wire-results
+          path: baseline-wire
+          run-id: '48242329199'
+          github-token: ${{ github.token }}
       - name: Verify and exercise the live wire
         shell: pwsh
         run: |
+          $env:DESKNAV_BASELINE_WIRE = "$PWD/baseline-wire"
           dotnet test --project tests/Desknav.App.Tests -c Release --report-xunit-trx --report-xunit-trx-filename tests.trx --results-directory "$PWD/wire-results"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DESKNAV_WIRE_CAPTURE = "$PWD/wire-results"

@@ -127,11 +127,13 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
                 return null;
             }
 
+            // Keep the variable-shaped event header separate: filter it before
+            // decoding a snapshot, and allow the window and state to fail independently.
             var kind = evt.ValueKind switch
             {
                 JsonValueKind.Object when evt.TryGetProperty("type", out var type) &&
-                    type.ValueKind == JsonValueKind.String => type.Deserialize<string>(),
-                JsonValueKind.String => evt.Deserialize<string>(),
+                    type.ValueKind == JsonValueKind.String => type.Deserialize(KomorebiJsonContext.Default.String),
+                JsonValueKind.String => evt.Deserialize(KomorebiJsonContext.Default.String),
                 _ => null,
             };
             if (kind is null)
