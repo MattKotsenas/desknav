@@ -44,12 +44,11 @@ internal sealed class KomorebiState
         var windows = new List<KomorebiWindow>();
         var bounds = new List<PhysicalRect?>();
         var focused = ReadRing(state.Monitors, ReadMonitor);
-        return new KomorebiState(windows, focused, bounds, KomorebiJson.ReadBoolean(state.IsPaused));
+        return new KomorebiState(windows, focused, bounds, state.IsPaused);
 
         Focus? ReadMonitor(KomorebiJson.Monitor monitor)
         {
-            var size = KomorebiJson.ReadOptional(monitor.Size, KomorebiJsonContext.Default.Bounds);
-            bounds.Add(size is { Right: > 0, Bottom: > 0 }
+            bounds.Add(monitor.Size is { Right: > 0, Bottom: > 0 } size
                 ? new PhysicalRect(size.Left, size.Top, size.Right, size.Bottom)
                 : null);
             return ReadRing(monitor.Workspaces, ReadWorkspace);

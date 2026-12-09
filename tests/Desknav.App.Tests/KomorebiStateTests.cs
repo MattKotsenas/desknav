@@ -77,14 +77,13 @@ public sealed class KomorebiStateTests
     [Theory]
     [InlineData("", null)]
     [InlineData(", \"is_paused\": null", null)]
-    [InlineData(", \"is_paused\": \"true\"", null)]
     [InlineData(", \"is_paused\": false", false)]
     [InlineData(", \"is_paused\": true", true)]
-    public void MissingOrMalformedOptionalValuesDoNotCorruptTheSnapshot(string pausedField, bool? paused)
+    public void MissingOptionalValuesDoNotBecomeValidState(string pausedField, bool? paused)
     {
         var state = KomorebiState.Parse($$"""
             { "monitors": { "focused": 0, "elements": [
-                { "size": { "top": 0, "right": 1920, "bottom": 1080 }, "workspaces": {
+                { "size": null, "workspaces": {
                     "focused": 0, "elements": [{
                         "layer": "Tiling",
                         "containers": { "focused": 0, "elements": [
@@ -93,8 +92,7 @@ public sealed class KomorebiStateTests
                         "floating_windows": { "focused": 0, "elements": [] }
                     }]
                 } },
-                { "size": { "left": 0, "top": 0, "right": "1920", "bottom": 1080 },
-                  "workspaces": { "focused": 0, "elements": [] } },
+                { "workspaces": { "focused": 0, "elements": [] } },
                 { "size": { "left": 0, "top": 0, "right": 0, "bottom": 1080 },
                   "workspaces": { "focused": 0, "elements": [] } }
             ] } {{pausedField}} }
@@ -145,6 +143,9 @@ public sealed class KomorebiStateTests
     [InlineData("""{ "monitors": { "focused": 0, "elements": null } }""")]
     [InlineData("""{ "monitors": { "focused": 0, "elements": [null] } }""")]
     [InlineData("""{ "monitors": { "focused": 0, "elements": [{ "workspaces": {} }] } }""")]
+    [InlineData("""{ "monitors": { "focused": 0, "elements": [] }, "is_paused": "true" }""")]
+    [InlineData("""{ "monitors": { "focused": 0, "elements": [{ "workspaces": { "focused": 0, "elements": [] }, "size": { "top": 0, "right": 1920, "bottom": 1080 } }] } }""")]
+    [InlineData("""{ "monitors": { "focused": 0, "elements": [{ "workspaces": { "focused": 0, "elements": [] }, "size": { "left": 0, "top": 0, "right": "1920", "bottom": 1080 } }] } }""")]
     [InlineData("""
         { "monitors": { "focused": 0, "elements": [{ "workspaces": {
           "focused": 0, "elements": [{ "layer": "Tiling", "containers": { "focused": 0, "elements": [] } }]

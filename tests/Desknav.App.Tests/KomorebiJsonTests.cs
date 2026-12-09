@@ -6,23 +6,32 @@ namespace Desknav.App.Tests;
 public sealed class KomorebiJsonTests
 {
     [Theory]
-    [InlineData("null")]
     [InlineData("""{"r":116,"g":199}""")]
     [InlineData("""{"r":116,"g":199,"b":"236"}""")]
     [InlineData("""{"r":116,"g":199,"b":256}""")]
     [InlineData("""{"r":116,"g":199,"b":236.0}""")]
-    public void AnUnconfirmedBorderColourDoesNotInvalidateOtherColours(string invalid)
-    {
-        var colours = KomorebiJson.ReadBorderColours($$"""
+    public void RejectsAMalformedColourDesknavUses(string invalid) =>
+        Assert.ThrowsAny<JsonException>(() => KomorebiJson.ReadBorderColours($$"""
             { "border_colours": {
                 "single": {{invalid}},
                 "stack": { "r": 0, "g": 166, "b": 255 }
             } }
+            """));
+
+    [Fact]
+    public void MissingColoursStayUnknownAndUnconsumedPropertiesAreIgnored()
+    {
+        var colours = KomorebiJson.ReadBorderColours("""
+            { "border_colours": {
+                "single": null,
+                "stack": { "r": 0, "g": 166, "b": 255 },
+                "unfocused": "a format Desknav does not read"
+            } }
             """);
 
-        Assert.Null(colours["single"]);
-        Assert.Null(colours.GetValueOrDefault("floating"));
-        Assert.Equal(new KomorebiRgb(0, 166, 255), colours["stack"]);
+        Assert.Null(colours.Single);
+        Assert.Null(colours.Floating);
+        Assert.Equal(new KomorebiRgb(0, 166, 255), colours.Stack);
     }
 
     [Theory]
@@ -36,8 +45,11 @@ public sealed class KomorebiJsonTests
     [Theory]
     [InlineData("""{"is_paused":true,"monitors":null}""", true)]
     [InlineData("""{"is_paused":false}""", false)]
-    [InlineData("""{"is_paused":"false"}""", null)]
     [InlineData("{}", null)]
     public void PauseReadbackDoesNotRequireAUsableSnapshot(string json, bool? expected) =>
         Assert.Equal(expected, KomorebiJson.ReadPaused(json));
+
+    [Fact]
+    public void AStringPauseValueIsNotAStatus() =>
+        Assert.ThrowsAny<JsonException>(() => KomorebiJson.ReadPaused("""{"is_paused":"false"}"""));
 }
