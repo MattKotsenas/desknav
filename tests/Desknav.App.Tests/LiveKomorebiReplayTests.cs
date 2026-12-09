@@ -37,8 +37,9 @@ public sealed class LiveKomorebiReplayTests
         var global = File.ReadAllText(Path.Combine(folder, "global-state.json"));
         using var raw = JsonDocument.Parse(global);
         var colours = KomorebiJson.ReadBorderColours(global);
-        foreach (var (kind, color) in colours)
+        foreach (var kind in new[] { "single", "stack", "monocle", "floating" })
         {
+            var color = colours.For(kind);
             Assert.NotNull(color);
             var source = raw.RootElement.GetProperty("border_colours").GetProperty(kind);
             Assert.Equal(source.GetProperty("r").GetByte(), color.R);
@@ -46,7 +47,6 @@ public sealed class LiveKomorebiReplayTests
             Assert.Equal(source.GetProperty("b").GetByte(), color.B);
         }
 
-        Assert.True(colours.ContainsKey("single"));
     }
 
     private static void CompareState(string json)

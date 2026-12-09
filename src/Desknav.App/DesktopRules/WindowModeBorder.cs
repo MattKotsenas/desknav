@@ -93,7 +93,7 @@ internal sealed partial class WindowModeBorder : BackgroundService
                 : RestingColours;
             // Readback cannot distinguish a redundant write from the value already
             // in Komorebi. Only send colours that actually need to change.
-            var changes = expected.Where(colour => current.GetValueOrDefault(colour.Kind) != colour.Rgb).ToArray();
+            var changes = expected.Where(colour => current.For(colour.Kind) != colour.Rgb).ToArray();
             if (changes.Length == 0)
                 return active;
 
@@ -104,7 +104,7 @@ internal sealed partial class WindowModeBorder : BackgroundService
             while (true)
             {
                 var reported = KomorebiJson.ReadBorderColours(await _client.RunAsync(deadline.Token, "global-state"));
-                if (expected.All(colour => reported.GetValueOrDefault(colour.Kind) == colour.Rgb))
+                if (expected.All(colour => reported.For(colour.Kind) == colour.Rgb))
                     return active;
 
                 if (KomorebiJson.ReadPaused(await _client.RunAsync(deadline.Token, "state")) == true)
