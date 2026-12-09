@@ -6,6 +6,8 @@ namespace Desknav.ControlPlane;
 
 public sealed class NavigationCoordinator : TraceableActor
 {
+    internal static Action<string, string>? RoutingProbe { get; set; }
+
     private readonly IActorRef _targetDiscovery;
     private readonly IActorRef _overlayOwner;
     private readonly Action<TargetMap?> _publishKeyboardHints;
@@ -27,7 +29,11 @@ public sealed class NavigationCoordinator : TraceableActor
         Receive<TargetDiscoveryCompleted>(Handle);
         Receive<TargetPresentationApplied>(Handle);
         Receive<KeyboardCommand.OpenHints>(command =>
-            Apply(NavigationWorkflow.OpenKeyboardHints(_state, command.RequestId)));
+        {
+            RoutingProbe?.Invoke(Context.System.Name, "coordinator received OpenHints");
+            using var span = RoutingProbe is null ? null : DesknavTrace.Start("desknav.probe.hints.route");
+            Apply(NavigationWorkflow.OpenKeyboardHints(_state, command.RequestId));
+        });
         Receive<KeyboardCommand.CloseHints>(command =>
             Apply(NavigationWorkflow.CloseKeyboardHints(_state, command.RequestId)));
 
@@ -93,8 +99,10 @@ public sealed class NavigationCoordinator : TraceableActor
                         new CancelTargetDiscovery(cancel.RequestId));
                     break;
                 case NavigationEffect.RequestTargetDiscovery request:
+                    RoutingProbe?.Invoke(Context.System.Name, "coordinator tells DiscoverTargets");
                     _targetDiscovery.Tell(
                         new DiscoverTargets(request.RequestId));
+                    RoutingProbe?.Invoke(Context.System.Name, "coordinator returned from Tell");
                     break;
                 case NavigationEffect.ApplyTargetPresentation apply:
                     _publishKeyboardHints(null);

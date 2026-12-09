@@ -1,0 +1,30 @@
+name: Routing timeout probe
+on:
+  push:
+    branches: [feature/routing-timeout-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    timeout-minutes: 12
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [isolated, baseline, observed, traced]
+        replica: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Repeat routing test
+        shell: pwsh
+        env:
+          ROUTING_PROBE_MODE: ${{ matrix.mode }}
+        run: ./.verification/Invoke-RoutingProbe.ps1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: routing-${{ matrix.mode }}-${{ matrix.replica }}
+          path: routing-results/
