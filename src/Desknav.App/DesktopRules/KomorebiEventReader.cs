@@ -2,14 +2,9 @@ using System.IO;
 using System.IO.Pipes;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.DesktopRules;
-
-internal sealed record KomorebiEvent(
-    string Kind, KomorebiWindow? Window, KomorebiState? State, int? MoveMonitorIndex = null)
-{
-    internal const string MoveToMonitor = "MoveContainerToMonitorNumber";
-}
 
 internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger<KomorebiEventReader> logger, TimeProvider time)
 {
@@ -19,7 +14,7 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
     private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(5);
 
     public async Task RunAsync(
-        Func<KomorebiEvent, CancellationToken, Task> receive,
+        Func<EventMessage, KomorebiState?, CancellationToken, Task> receive,
         Action disconnected,
         CancellationToken cancellationToken)
     {
@@ -52,7 +47,7 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
                         if (ParseEvent(line, includeSeed: !hasSnapshot) is { } notification)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            await receive(notification, cancellationToken);
+                            await receive(notification.Event, notification.State, cancellationToken);
                             hasSnapshot |= notification.State is not null;
                             delay = InitialRetry;
                         }
@@ -113,7 +108,7 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
         }
     }
 
-    private KomorebiEvent? ParseEvent(string line, bool includeSeed)
+    private (EventMessage Event, KomorebiState? State)? ParseEvent(string line, bool includeSeed)
     {
         try
         {
@@ -121,22 +116,14 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
                 ?? throw new JsonException("Missing Komorebi notification.");
 
             var evt = frame.Event.Value;
-            var kind = evt.Kind;
-            var moveIndex = (evt as KomorebiNotificationJson.MoveToMonitor)?.Content;
-            if (moveIndex < 0)
+            if (evt is MoveToMonitor { MonitorIndex: < 0 })
                 throw new JsonException("Invalid Komorebi monitor index.");
 
-            if (!includeSeed && evt is not KomorebiNotificationJson.WindowEvent &&
-                moveIndex is null && kind is not ("TogglePause" or "AddSubscriberPipe"))
-            {
+            if (!includeSeed && evt is not (WindowEvent or MoveToMonitor or TogglePause or AddSubscriberPipe))
                 return null;
-            }
 
-            var window = evt is KomorebiNotificationJson.WindowEvent windowEvent
-                ? KomorebiJson.ToWindow(windowEvent.Content.Window)
-                : null;
             var state = frame.State is { } snapshot ? KomorebiState.FromWire(snapshot) : null;
-            return window is null && state is null ? null : new KomorebiEvent(kind, window, state, moveIndex);
+            return evt is WindowEvent || state is not null ? (evt, state) : null;
         }
         catch (JsonException ex)
         {

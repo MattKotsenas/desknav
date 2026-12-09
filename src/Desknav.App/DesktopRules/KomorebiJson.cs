@@ -34,26 +34,7 @@ internal static class KomorebiJson
         KomorebiRgb? Single = null,
         KomorebiRgb? Stack = null,
         KomorebiRgb? Monocle = null,
-        KomorebiRgb? Floating = null)
-    {
-        internal KomorebiRgb? For(string kind) => kind switch
-        {
-            "single" => Single,
-            "stack" => Stack,
-            "monocle" => Monocle,
-            "floating" => Floating,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown border kind."),
-        };
-    }
-
-    internal static BorderColours ReadBorderColours(string json) =>
-        (JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.GlobalState)
-            ?? throw new JsonException("Missing Komorebi global state.")).BorderColours;
-
-    // Border readback only needs pause status, not a usable monitor tree.
-    internal static bool? ReadPaused(string json) =>
-        (JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.PauseState)
-            ?? throw new JsonException("Missing Komorebi state.")).IsPaused;
+        KomorebiRgb? Floating = null);
 
     internal static KomorebiWindow ToWindow(Window window)
     {
@@ -62,7 +43,6 @@ internal static class KomorebiJson
 
         return new KomorebiWindow((nint)window.Hwnd, window.Exe ?? string.Empty, window.Title ?? string.Empty);
     }
-
 }
 
 internal sealed record KomorebiRgb(byte R, byte G, byte B);
@@ -74,7 +54,7 @@ internal sealed record KomorebiRgb(byte R, byte G, byte B);
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(KomorebiNotificationJson))]
-[JsonSerializable(typeof(KomorebiNotificationJson.TaggedEvent))]
+[JsonSerializable(typeof(KomorebiNotificationJson.EventMessage))]
 [JsonSerializable(typeof(KomorebiJson.State))]
 [JsonSerializable(typeof(KomorebiJson.Window))]
 [JsonSerializable(typeof(KomorebiJson.PauseState))]

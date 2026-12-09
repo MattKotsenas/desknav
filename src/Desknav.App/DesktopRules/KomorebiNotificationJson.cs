@@ -8,56 +8,45 @@ internal sealed record KomorebiNotificationJson(
 {
     // Serde emits either a bare string or an object tagged with "type".
     [JsonConverter(typeof(NotificationEventConverter))]
-    internal readonly record struct NotificationEvent(TaggedEvent Value);
+    internal readonly record struct NotificationEvent(EventMessage Value);
 
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "type", IgnoreUnrecognizedTypeDiscriminators = true)]
     [JsonDerivedType(typeof(Show), "Show")]
     [JsonDerivedType(typeof(TitleUpdate), "TitleUpdate")]
     [JsonDerivedType(typeof(FocusChange), "FocusChange")]
     [JsonDerivedType(typeof(Destroy), "Destroy")]
-    [JsonDerivedType(typeof(MoveToMonitor), KomorebiEvent.MoveToMonitor)]
+    [JsonDerivedType(typeof(MoveToMonitor), "MoveContainerToMonitorNumber")]
     [JsonDerivedType(typeof(TogglePause), "TogglePause")]
     [JsonDerivedType(typeof(AddSubscriberPipe), "AddSubscriberPipe")]
-    internal record TaggedEvent
-    {
-        internal string Kind => this switch
-        {
-            BareEvent bare => bare.Name,
-            Show => nameof(Show),
-            TitleUpdate => nameof(TitleUpdate),
-            FocusChange => nameof(FocusChange),
-            Destroy => nameof(Destroy),
-            MoveToMonitor => KomorebiEvent.MoveToMonitor,
-            TogglePause => nameof(TogglePause),
-            AddSubscriberPipe => nameof(AddSubscriberPipe),
-            _ => "Unknown",
-        };
-    }
-
-    internal sealed record BareEvent(string Name) : TaggedEvent;
-    internal abstract record WindowEvent(WindowTuple Content) : TaggedEvent;
-    internal sealed record Show(WindowTuple Content) : WindowEvent(Content);
-    internal sealed record TitleUpdate(WindowTuple Content) : WindowEvent(Content);
-    internal sealed record FocusChange(WindowTuple Content) : WindowEvent(Content);
-    internal sealed record Destroy(WindowTuple Content) : WindowEvent(Content);
-    internal sealed record MoveToMonitor(int Content) : TaggedEvent;
-    internal sealed record TogglePause : TaggedEvent;
-    internal sealed record AddSubscriberPipe : TaggedEvent;
-
-    // Window events are positional arrays [reason, window], not JSON objects.
-    [JsonConverter(typeof(WindowTupleConverter))]
-    internal readonly record struct WindowTuple(KomorebiJson.Window Window);
+    internal record EventMessage;
+    internal abstract record WindowEvent(
+        [property: JsonPropertyName("content"), JsonConverter(typeof(WindowTupleConverter))]
+        KomorebiWindow Window) : EventMessage;
+    internal sealed record Show(KomorebiWindow Window) : WindowEvent(Window);
+    internal sealed record TitleUpdate(KomorebiWindow Window) : WindowEvent(Window);
+    internal sealed record FocusChange(KomorebiWindow Window) : WindowEvent(Window);
+    internal sealed record Destroy(KomorebiWindow Window) : WindowEvent(Window);
+    internal sealed record MoveToMonitor([property: JsonPropertyName("content")] int MonitorIndex) : EventMessage;
+    internal sealed record TogglePause : EventMessage;
+    internal sealed record AddSubscriberPipe : EventMessage;
 
     internal sealed class NotificationEventConverter : JsonConverter<NotificationEvent>
     {
         public override NotificationEvent Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType == JsonTokenType.String)
-                return new NotificationEvent(new BareEvent(reader.GetString()!));
+            {
+                return new NotificationEvent(reader.GetString() switch
+                {
+                    "TogglePause" => new TogglePause(),
+                    "AddSubscriberPipe" => new AddSubscriberPipe(),
+                    _ => new EventMessage(),
+                });
+            }
 
             var start = reader;
-            var evt = JsonSerializer.Deserialize(ref reader, KomorebiJsonContext.Default.TaggedEvent);
-            if (evt is null || (evt.GetType() == typeof(TaggedEvent) && !HasStringTag(start)))
+            var evt = JsonSerializer.Deserialize(ref reader, KomorebiJsonContext.Default.EventMessage);
+            if (evt is null || (evt.GetType() == typeof(EventMessage) && !HasStringTag(start)))
                 throw new JsonException("Missing or invalid Komorebi event tag.");
 
             return new NotificationEvent(evt);
@@ -85,9 +74,10 @@ internal sealed record KomorebiNotificationJson(
             throw new NotSupportedException("Komorebi notifications are read-only.");
     }
 
-    internal sealed class WindowTupleConverter : JsonConverter<WindowTuple>
+    // A window event's content is a positional [reason, window] array.
+    internal sealed class WindowTupleConverter : JsonConverter<KomorebiWindow>
     {
-        public override WindowTuple Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        public override KomorebiWindow Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             if (reader.TokenType != JsonTokenType.StartArray || !reader.Read() ||
                 reader.TokenType != JsonTokenType.String || !reader.Read())
@@ -99,10 +89,10 @@ internal sealed record KomorebiNotificationJson(
             if (window is null || !reader.Read() || reader.TokenType != JsonTokenType.EndArray)
                 throw new JsonException("Expected a Komorebi [reason, window] tuple.");
 
-            return new WindowTuple(window);
+            return KomorebiJson.ToWindow(window);
         }
 
-        public override void Write(Utf8JsonWriter writer, WindowTuple value, JsonSerializerOptions options) =>
+        public override void Write(Utf8JsonWriter writer, KomorebiWindow value, JsonSerializerOptions options) =>
             throw new NotSupportedException("Komorebi window tuples are read-only.");
     }
 }

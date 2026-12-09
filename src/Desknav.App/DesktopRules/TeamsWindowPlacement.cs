@@ -1,5 +1,6 @@
 using Desknav.ControlPlane;
 using Microsoft.Extensions.Logging;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.DesktopRules;
 
@@ -16,7 +17,7 @@ internal sealed partial class TeamsWindowPlacement(
     private bool _seeded;
     private Placement? _active;
 
-    internal Task? Observe(KomorebiEvent notification, CancellationToken stoppingToken)
+    internal Task? Observe(EventMessage message, KomorebiState? state, CancellationToken stoppingToken)
     {
         if (_active is { Work.IsCompleted: true } finished)
         {
@@ -24,7 +25,6 @@ internal sealed partial class TeamsWindowPlacement(
             _active = null;
         }
 
-        var state = notification.State;
         if (!_seeded && state is not null)
         {
             // A minimized Teams window may be absent from the snapshot but still alive.
@@ -34,27 +34,24 @@ internal sealed partial class TeamsWindowPlacement(
             _seeded = true;
         }
 
-        if (notification.MoveMonitorIndex == ExternalMonitorIndex && state is not null &&
+        if (message is MoveToMonitor { MonitorIndex: ExternalMonitorIndex } && state is not null &&
             _active is { } moving && state.FocusedTile == moving.Handle)
         {
             moving.MoveConfirmed.TrySetResult(state);
         }
 
-        if (notification.Window is not { } window)
-            return null;
-
-        switch (notification.Kind)
+        switch (message)
         {
-            case "Destroy":
+            case Destroy { Window: var window }:
                 _known.Remove(window.Handle);
                 _shownAt.Remove(window.Handle);
                 if (_active is { } active && active.Handle == window.Handle)
                     active.Cancel.Cancel();
                 break;
-            case "Show" when _seeded && IsTeams(window) && _known.Add(window.Handle):
+            case Show { Window: var window } when _seeded && IsTeams(window) && _known.Add(window.Handle):
                 _shownAt.Add(window.Handle, time.GetTimestamp());
                 break;
-            case "FocusChange" when _shownAt.Remove(window.Handle, out var shownAt):
+            case FocusChange { Window: var window } when _shownAt.Remove(window.Handle, out var shownAt):
                 if (_active is null && time.GetElapsedTime(shownAt) <= PlacementWindow &&
                     state?.FocusedTile == window.Handle)
                 {

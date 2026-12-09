@@ -12,12 +12,12 @@ internal sealed partial class WindowModeBorder : BackgroundService
     private static readonly TimeSpan PaintTimeout = TimeSpan.FromSeconds(5);
 
     // Catppuccin Mocha colours from the legacy WM indicator and Komorebi theme.
-    private static readonly (string Kind, KomorebiRgb Rgb)[] RestingColours =
+    private static readonly (string Kind, Func<KomorebiJson.BorderColours, KomorebiRgb?> Read, KomorebiRgb Rgb)[] RestingColours =
     [
-        ("single", new(116, 199, 236)),
-        ("stack", new(203, 166, 247)),
-        ("monocle", new(245, 194, 231)),
-        ("floating", new(249, 226, 175)),
+        ("single", colours => colours.Single, new(116, 199, 236)),
+        ("stack", colours => colours.Stack, new(203, 166, 247)),
+        ("monocle", colours => colours.Monocle, new(245, 194, 231)),
+        ("floating", colours => colours.Floating, new(249, 226, 175)),
     ];
     private static readonly KomorebiRgb ActiveColour = new(166, 227, 161);
 
@@ -87,13 +87,13 @@ internal sealed partial class WindowModeBorder : BackgroundService
         using var deadline = new CancellationTokenSource(PaintTimeout, _time);
         try
         {
-            var current = KomorebiJson.ReadBorderColours(await _client.RunAsync(deadline.Token, "global-state"));
+            var current = await ReadGlobalStateAsync(deadline.Token);
             var expected = active
-                ? RestingColours.Select(colour => (colour.Kind, Rgb: ActiveColour)).ToArray()
+                ? RestingColours.Select(colour => (colour.Kind, colour.Read, Rgb: ActiveColour)).ToArray()
                 : RestingColours;
             // Readback cannot distinguish a redundant write from the value already
             // in Komorebi. Only send colours that actually need to change.
-            var changes = expected.Where(colour => current.For(colour.Kind) != colour.Rgb).ToArray();
+            var changes = expected.Where(colour => colour.Read(current.BorderColours) != colour.Rgb).ToArray();
             if (changes.Length == 0)
                 return active;
 
@@ -103,11 +103,13 @@ internal sealed partial class WindowModeBorder : BackgroundService
                 colour.Rgb.B.ToString(CultureInfo.InvariantCulture), "--window-kind", colour.Kind)));
             while (true)
             {
-                var reported = KomorebiJson.ReadBorderColours(await _client.RunAsync(deadline.Token, "global-state"));
-                if (expected.All(colour => reported.For(colour.Kind) == colour.Rgb))
+                var reported = await ReadGlobalStateAsync(deadline.Token);
+                if (expected.All(colour => colour.Read(reported.BorderColours) == colour.Rgb))
                     return active;
 
-                if (KomorebiJson.ReadPaused(await _client.RunAsync(deadline.Token, "state")) == true)
+                var state = JsonSerializer.Deserialize(await _client.RunAsync(deadline.Token, "state"),
+                    KomorebiJsonContext.Default.PauseState) ?? throw new JsonException("Missing Komorebi state.");
+                if (state.IsPaused == true)
                     return null;
 
                 await Task.Delay(TimeSpan.FromMilliseconds(40), _time, deadline.Token);
@@ -121,6 +123,10 @@ internal sealed partial class WindowModeBorder : BackgroundService
             return null;
         }
     }
+
+    private async Task<KomorebiJson.GlobalState> ReadGlobalStateAsync(CancellationToken token) =>
+        JsonSerializer.Deserialize(await _client.RunAsync(token, "global-state"), KomorebiJsonContext.Default.GlobalState)
+        ?? throw new JsonException("Missing Komorebi global state.");
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Komorebi did not confirm the resting border colours. See the shutdown instructions in the Desknav README.")]
     private partial void RestingColoursUnconfirmed();

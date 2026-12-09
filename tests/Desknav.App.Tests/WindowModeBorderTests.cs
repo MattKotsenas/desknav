@@ -179,6 +179,27 @@ public sealed class WindowModeBorderTests
         }
     }
 
+    [Fact]
+    public async Task ANullGlobalStateDoesNotPreventTheNextPaint()
+    {
+        using var deadline = CreateDeadline();
+        var client = new RecordingClient(firstGlobalState: "null");
+        using var border = CreateBorder(client);
+
+        await border.StartAsync(deadline.Token);
+        try
+        {
+            await client.ColourReads.Reader.ReadAsync(deadline.Token);
+            border.Publish(true);
+            await AssertPaintAsync(client, Active, deadline.Token);
+            await client.WaitForColourAsync("single", "166", deadline.Token);
+        }
+        finally
+        {
+            await border.StopAsync(deadline.Token);
+        }
+    }
+
     private static WindowModeBorder CreateBorder(RecordingClient client) =>
         new(client, NullLogger<WindowModeBorder>.Instance, TimeProvider.System);
 
@@ -208,8 +229,10 @@ public sealed class WindowModeBorderTests
 
     internal sealed class RecordingClient(
         Func<string, CancellationToken, Task>? onCommand = null,
-        Func<bool>? precedingPaintFinished = null) : KomorebiClient(TimeProvider.System)
+        Func<bool>? precedingPaintFinished = null,
+        string? firstGlobalState = null) : KomorebiClient(TimeProvider.System)
     {
+        private string? _firstGlobalState = firstGlobalState;
         public Channel<(string[] Arguments, bool PrecedingPaintFinished)> Commands { get; } =
             Channel.CreateUnbounded<(string[], bool)>();
 
@@ -233,7 +256,11 @@ public sealed class WindowModeBorderTests
             cancellationToken.ThrowIfCancellationRequested();
             if (arguments[0] == "global-state")
             {
+                var firstRead = Interlocked.Exchange(ref _firstGlobalState, null);
                 ColourReads.Writer.TryWrite(RedFor("single") ?? "");
+                if (firstRead is not null)
+                    return firstRead;
+
                 return JsonSerializer.Serialize(new
                 {
                     border_colours = _colours.ToDictionary(kv => kv.Key, kv => new

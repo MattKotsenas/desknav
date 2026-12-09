@@ -20,7 +20,7 @@ public sealed class KomorebiJsonTests
 
         Assert.NotNull(notification);
         var focus = Assert.IsType<KomorebiNotificationJson.FocusChange>(notification.Event.Value);
-        Assert.Equal(42, focus.Content.Window.Hwnd);
+        Assert.Equal((nint)42, focus.Window.Handle);
         Assert.False(notification.State?.IsPaused);
         Assert.Equal(new KomorebiJson.Bounds(0, 0, 1920, 1080),
             Assert.Single(notification.State!.Monitors.Elements)!.Size);
@@ -32,23 +32,24 @@ public sealed class KomorebiJsonTests
     [InlineData("""{"r":116,"g":199,"b":256}""")]
     [InlineData("""{"r":116,"g":199,"b":236.0}""")]
     public void RejectsAMalformedColourDesknavUses(string invalid) =>
-        Assert.ThrowsAny<JsonException>(() => KomorebiJson.ReadBorderColours($$"""
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize($$"""
             { "border_colours": {
                 "single": {{invalid}},
                 "stack": { "r": 0, "g": 166, "b": 255 }
             } }
-            """));
+            """, KomorebiJsonContext.Default.GlobalState));
 
     [Fact]
     public void MissingColoursStayUnknownAndUnconsumedPropertiesAreIgnored()
     {
-        var colours = KomorebiJson.ReadBorderColours("""
+        var state = JsonSerializer.Deserialize("""
             { "border_colours": {
                 "single": null,
                 "stack": { "r": 0, "g": 166, "b": 255 },
                 "unfocused": "a format Desknav does not read"
             } }
-            """);
+            """, KomorebiJsonContext.Default.GlobalState);
+        var colours = Assert.IsType<KomorebiJson.GlobalState>(state).BorderColours;
 
         Assert.Null(colours.Single);
         Assert.Null(colours.Floating);
@@ -56,21 +57,20 @@ public sealed class KomorebiJsonTests
     }
 
     [Theory]
-    [InlineData("null")]
     [InlineData("{}")]
     [InlineData("""{"border_colours":null}""")]
     [InlineData("""{"border_colours":[]}""")]
     public void AnInvalidGlobalStateIsNotAnEmptyColourTable(string json) =>
-        Assert.ThrowsAny<JsonException>(() => KomorebiJson.ReadBorderColours(json));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.GlobalState));
 
     [Theory]
     [InlineData("""{"is_paused":true,"monitors":null}""", true)]
     [InlineData("""{"is_paused":false}""", false)]
     [InlineData("{}", null)]
     public void PauseReadbackDoesNotRequireAUsableSnapshot(string json, bool? expected) =>
-        Assert.Equal(expected, KomorebiJson.ReadPaused(json));
+        Assert.Equal(expected, JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.PauseState)!.IsPaused);
 
     [Fact]
     public void AStringPauseValueIsNotAStatus() =>
-        Assert.ThrowsAny<JsonException>(() => KomorebiJson.ReadPaused("""{"is_paused":"false"}"""));
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize("""{"is_paused":"false"}""", KomorebiJsonContext.Default.PauseState));
 }

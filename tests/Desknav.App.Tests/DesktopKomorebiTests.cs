@@ -62,18 +62,18 @@ public sealed class DesktopKomorebiTests
 
             Assert.NotEmpty(KomorebiState.Parse(state).MonitorBounds);
 
-            var events = Channel.CreateUnbounded<KomorebiEvent>();
+            var events = Channel.CreateUnbounded<KomorebiState?>();
             var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance, TimeProvider.System);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var reading = reader.RunAsync((notification, _) =>
+            var reading = reader.RunAsync((_, snapshot, _) =>
             {
-                events.Writer.TryWrite(notification);
+                events.Writer.TryWrite(snapshot);
                 return Task.CompletedTask;
             }, () => events.Writer.TryComplete(), stop.Token);
             try
             {
                 var seeded = await events.Reader.ReadAsync(token);
-                Assert.NotEmpty(Assert.IsType<KomorebiState>(seeded.State).MonitorBounds);
+                Assert.NotEmpty(Assert.IsType<KomorebiState>(seeded).MonitorBounds);
 
                 using var border = new WindowModeBorder(client, NullLogger<WindowModeBorder>.Instance, TimeProvider.System);
                 await border.StartAsync(token);
