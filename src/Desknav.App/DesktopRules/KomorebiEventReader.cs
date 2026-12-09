@@ -117,39 +117,25 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
     {
         try
         {
-            using var document = JsonDocument.Parse(line);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("event", out var evt))
+            var frame = JsonSerializer.Deserialize(line, KomorebiJsonContext.Default.KomorebiNotificationJson)
+                ?? throw new JsonException("Missing Komorebi notification.");
+
+            var evt = frame.Event.Value;
+            var kind = evt.Kind;
+            var moveIndex = (evt as KomorebiNotificationJson.MoveToMonitor)?.Content;
+            if (moveIndex < 0)
+                throw new JsonException("Invalid Komorebi monitor index.");
+
+            if (!includeSeed && evt is not KomorebiNotificationJson.WindowEvent &&
+                moveIndex is null && kind is not ("TogglePause" or "AddSubscriberPipe"))
             {
                 return null;
             }
 
-            // Keep the variable-shaped event header separate: filter it before
-            // decoding a snapshot, and allow the window and state to fail independently.
-            var kind = evt.ValueKind switch
-            {
-                JsonValueKind.Object when evt.TryGetProperty("type", out var type) &&
-                    type.ValueKind == JsonValueKind.String => type.Deserialize(KomorebiJsonContext.Default.String),
-                JsonValueKind.String => evt.Deserialize(KomorebiJsonContext.Default.String),
-                _ => null,
-            };
-            if (kind is null)
-            {
-                return null;
-            }
-
-            var windowEvent = evt.ValueKind == JsonValueKind.Object && kind is ("Show" or "TitleUpdate" or "FocusChange" or "Destroy");
-            int? moveIndex = kind == KomorebiEvent.MoveToMonitor && evt.ValueKind == JsonValueKind.Object &&
-                evt.TryGetProperty("content", out var index) && index.ValueKind == JsonValueKind.Number &&
-                index.TryGetInt32(out var value) && value >= 0 ? value : null;
-            if (!includeSeed && !windowEvent && moveIndex is null && kind is not ("TogglePause" or "AddSubscriberPipe"))
-            {
-                return null;
-            }
-
-            var window = windowEvent ? ParseEventWindow(evt, kind) : null;
-            var state = ParseEventState(root, kind);
+            var window = evt is KomorebiNotificationJson.WindowEvent windowEvent
+                ? KomorebiJson.ToWindow(windowEvent.Content.Window)
+                : null;
+            var state = frame.State is { } snapshot ? KomorebiState.FromWire(snapshot) : null;
             return window is null && state is null ? null : new KomorebiEvent(kind, window, state, moveIndex);
         }
         catch (JsonException ex)
@@ -157,45 +143,6 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
             InvalidEventJson(ex);
             return null;
         }
-    }
-
-    private KomorebiWindow? ParseEventWindow(JsonElement evt, string kind)
-    {
-        try
-        {
-            if (evt.TryGetProperty("content", out var content) &&
-                content.ValueKind == JsonValueKind.Array &&
-                content.GetArrayLength() == 2 &&
-                content[0].ValueKind == JsonValueKind.String)
-            {
-                return KomorebiJson.ReadWindow(content[1]);
-            }
-
-            InvalidWindowTuple(kind);
-        }
-        catch (JsonException ex)
-        {
-            InvalidWindow(ex, kind);
-        }
-
-        return null;
-    }
-
-    private KomorebiState? ParseEventState(JsonElement root, string kind)
-    {
-        if (root.TryGetProperty("state", out var state) && state.ValueKind != JsonValueKind.Null)
-        {
-            try
-            {
-                return KomorebiState.Parse(state);
-            }
-            catch (JsonException ex)
-            {
-                InvalidState(ex, kind);
-            }
-        }
-
-        return null;
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Komorebi connected to pipe {PipeName}")]
@@ -212,13 +159,4 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid Komorebi event JSON")]
     private partial void InvalidEventJson(JsonException error);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid Komorebi {EventKind} window tuple")]
-    private partial void InvalidWindowTuple(string eventKind);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid Komorebi {EventKind} window")]
-    private partial void InvalidWindow(JsonException error, string eventKind);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Invalid state on Komorebi {EventKind} event")]
-    private partial void InvalidState(JsonException error, string eventKind);
 }
