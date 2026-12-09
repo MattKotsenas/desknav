@@ -33,10 +33,7 @@ internal sealed class KomorebiState
     public static KomorebiState Parse(string json) =>
         FromWire(JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.State));
 
-    internal static KomorebiState Parse(JsonElement state) =>
-        FromWire(state.Deserialize(KomorebiJsonContext.Default.State));
-
-    private static KomorebiState FromWire(KomorebiJson.State? state)
+    internal static KomorebiState FromWire(KomorebiJson.State? state)
     {
         if (state is null)
             throw new JsonException("Missing Komorebi state.");

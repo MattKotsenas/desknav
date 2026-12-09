@@ -20,7 +20,9 @@ public sealed class LiveKomorebiReplayTests
         {
             using var parsed = JsonDocument.Parse(frame);
             var root = parsed.RootElement;
-            CompareState(root.GetProperty("state").GetRawText());
+            var notification = JsonSerializer.Deserialize(frame, KomorebiJsonContext.Default.KomorebiNotificationJson);
+            Assert.NotNull(notification?.State);
+            CompareState(root.GetProperty("state").GetRawText(), KomorebiState.FromWire(notification.State));
             var evt = root.GetProperty("event");
             if (evt.ValueKind == JsonValueKind.Object &&
                 evt.TryGetProperty("content", out var content) &&
@@ -28,7 +30,8 @@ public sealed class LiveKomorebiReplayTests
                 content[1].ValueKind == JsonValueKind.Object && content[1].TryGetProperty("hwnd", out _))
             {
                 var expected = LegacyKomorebi.KomorebiState.ParseWindow(content[1]);
-                var actual = KomorebiJson.ReadWindow(content[1]);
+                var actual = KomorebiJson.ToWindow(
+                    Assert.IsAssignableFrom<KomorebiNotificationJson.WindowEvent>(notification.Event.Value).Content.Window);
                 Assert.Equal((expected.Handle, expected.Executable, expected.Title),
                     (actual.Handle, actual.Executable, actual.Title));
             }
@@ -49,10 +52,10 @@ public sealed class LiveKomorebiReplayTests
 
     }
 
-    private static void CompareState(string json)
+    private static void CompareState(string json, KomorebiState? actual = null)
     {
         var expected = LegacyKomorebi.KomorebiState.Parse(json);
-        var actual = KomorebiState.Parse(json);
+        actual ??= KomorebiState.Parse(json);
         Assert.Equal(expected.FocusedHandle, actual.FocusedHandle);
         Assert.Equal(expected.FocusedTile, actual.FocusedTile);
         Assert.Equal(expected.MonitorBounds, actual.MonitorBounds);

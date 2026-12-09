@@ -5,6 +5,27 @@ namespace Desknav.App.Tests;
 
 public sealed class KomorebiJsonTests
 {
+    [Fact]
+    public void ANotificationDeserializesAsOneTypedObjectGraph()
+    {
+        var notification = JsonSerializer.Deserialize("""
+            {
+                "event": { "content": ["SystemForeground", { "hwnd": 42 }], "type": "FocusChange" },
+                "state": { "is_paused": false, "monitors": { "focused": 0, "elements": [
+                    { "size": { "left": 0, "top": 0, "right": 1920, "bottom": 1080 },
+                      "workspaces": { "focused": 0, "elements": [] } }
+                ] } }
+            }
+            """, KomorebiJsonContext.Default.KomorebiNotificationJson);
+
+        Assert.NotNull(notification);
+        var focus = Assert.IsType<KomorebiNotificationJson.FocusChange>(notification.Event.Value);
+        Assert.Equal(42, focus.Content.Window.Hwnd);
+        Assert.False(notification.State?.IsPaused);
+        Assert.Equal(new KomorebiJson.Bounds(0, 0, 1920, 1080),
+            Assert.Single(notification.State!.Monitors.Elements)!.Size);
+    }
+
     [Theory]
     [InlineData("""{"r":116,"g":199}""")]
     [InlineData("""{"r":116,"g":199,"b":"236"}""")]

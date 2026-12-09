@@ -55,10 +55,6 @@ internal static class KomorebiJson
         (JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.PauseState)
             ?? throw new JsonException("Missing Komorebi state.")).IsPaused;
 
-    internal static KomorebiWindow ReadWindow(JsonElement element) =>
-        ToWindow(element.Deserialize(KomorebiJsonContext.Default.Window)
-            ?? throw new JsonException("Missing Komorebi window."));
-
     internal static KomorebiWindow ToWindow(Window window)
     {
         if (window.Hwnd == 0 || window.Hwnd < nint.MinValue || window.Hwnd > nint.MaxValue)
@@ -74,8 +70,11 @@ internal sealed record KomorebiRgb(byte R, byte G, byte B);
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     GenerationMode = JsonSourceGenerationMode.Metadata,
+    AllowOutOfOrderMetadataProperties = true,
     RespectNullableAnnotations = true,
     RespectRequiredConstructorParameters = true)]
+[JsonSerializable(typeof(KomorebiNotificationJson))]
+[JsonSerializable(typeof(KomorebiNotificationJson.TaggedEvent))]
 [JsonSerializable(typeof(KomorebiJson.State))]
 [JsonSerializable(typeof(KomorebiJson.Window))]
 [JsonSerializable(typeof(KomorebiJson.PauseState))]

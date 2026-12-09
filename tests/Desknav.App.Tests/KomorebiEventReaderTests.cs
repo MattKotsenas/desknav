@@ -39,7 +39,9 @@ public sealed class KomorebiEventReaderTests
                     Frame("FocusChange", "SystemForeground", 42, FocusedState),
                     """{"event":{"type":"Show","content":[]},"state":{"monitors":{"focused":0,"elements":[]}}}""",
                     """{"event":{"type":"Show","content":["ObjectShow",{"hwnd":0}]},"state":{"monitors":{"focused":0,"elements":[]}}}""",
-                    """{"event":"TogglePause","state":{"is_paused":true,"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{"content":["ObjectShow",{"hwnd":44}],"type":"Show"}}""",
+                    """{"event":{"type":"TogglePause"},"state":{"is_paused":true,"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":"TogglePause","state":{"is_paused":false,"monitors":{"focused":0,"elements":[]}}}""",
                     """{"event":{"type":"Destroy","content":["ObjectDestroy",{"hwnd":42}]}}""",
                     $$"""{"event":{"type":"MoveContainerToMonitorNumber","content":1},"state":{{FocusedState}}}""");
 
@@ -56,27 +58,22 @@ public sealed class KomorebiEventReaderTests
                 var focus = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
                 Assert.Equal("FocusChange", focus.Kind);
                 Assert.Equal(show.Window, focus.Window);
-                Assert.Null(focus.State);
-
-                var focusWithState = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("FocusChange", focusWithState.Kind);
-                var state = Assert.IsType<KomorebiState>(focusWithState.State);
+                var state = Assert.IsType<KomorebiState>(focus.State);
                 Assert.Equal((nint)42, state.FocusedHandle);
                 Assert.True(state.TrackedHandles.SetEquals([(nint)42]));
 
-                var stateOnly = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("Show", stateOnly.Kind);
-                Assert.Null(stateOnly.Window);
-                Assert.NotNull(stateOnly.State);
-
-                var invalidWindow = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("Show", invalidWindow.Kind);
-                Assert.Null(invalidWindow.Window);
-                Assert.Empty(Assert.IsType<KomorebiState>(invalidWindow.State).TrackedHandles);
+                var typeLast = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
+                Assert.Equal("Show", typeLast.Kind);
+                Assert.Equal((nint)44, typeLast.Window?.Handle);
+                Assert.Null(typeLast.State);
 
                 var paused = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
                 Assert.Equal("TogglePause", paused.Kind);
                 Assert.True(paused.State?.IsPaused);
+
+                var resumed = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
+                Assert.Equal("TogglePause", resumed.Kind);
+                Assert.False(resumed.State?.IsPaused);
 
                 var destroy = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
                 Assert.Equal("Destroy", destroy.Kind);
