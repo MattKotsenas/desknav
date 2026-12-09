@@ -11,7 +11,6 @@ public sealed class NavigationCoordinatorRoutingTests
     [Fact]
     public async Task KeyboardMapIsPublishedOnlyOnceForTheMatchingOverlayAcknowledgment()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var system = ActorSystem.Create($"keyboard-presentation-{Guid.NewGuid():N}");
         var discovery = RecordingActor.CreateChannel(2);
         var presentations = RecordingActor.CreateChannel(2);
@@ -34,6 +33,14 @@ public sealed class NavigationCoordinatorRoutingTests
 
         try
         {
+            using (var startup = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                await ActorTestHelpers.ResolveTargetDiscoveryAsync(system, coordinator, startup.Token);
+                await ActorTestHelpers.FlushAsync(overlay, startup.Token);
+            }
+
+            // Fixture startup should not consume the routing assertions' deadline.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var request = TargetDiscoveryRequestId.New();
             coordinator.Tell(new KeyboardCommand.OpenHints(request));
             Assert.Equal(new DiscoverTargets(request), await discovery.Reader.ReadAsync(timeout.Token));
