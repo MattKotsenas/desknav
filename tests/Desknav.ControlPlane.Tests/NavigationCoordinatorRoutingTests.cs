@@ -33,13 +33,13 @@ public sealed class NavigationCoordinatorRoutingTests
 
         try
         {
+            // Wait for the actors to be ready so startup doesn't consume the routing deadline.
             using (var startup = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
             {
                 await ActorTestHelpers.ResolveTargetDiscoveryAsync(system, coordinator, startup.Token);
                 await ActorTestHelpers.FlushAsync(overlay, startup.Token);
             }
 
-            // Fixture startup should not consume the routing assertions' deadline.
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var request = TargetDiscoveryRequestId.New();
             coordinator.Tell(new KeyboardCommand.OpenHints(request));
