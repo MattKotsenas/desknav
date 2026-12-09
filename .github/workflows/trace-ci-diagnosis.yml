@@ -8,13 +8,16 @@ permissions:
 jobs:
   failed-verify-output:
     runs-on: windows-latest
+    strategy:
+      matrix:
+        job: [145878880775, 146787974239]
     steps:
       - name: Report the failed Verify step from the original run
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $status = curl.exe -sS --max-time 20 -D redirect.txt -o api-response.txt -w '%{http_code}' -H "Authorization: Bearer $env:GH_TOKEN" "${{ github.api_url }}/repos/${{ github.repository }}/actions/jobs/146787974239/logs"
+          $status = curl.exe -sS --max-time 20 -D redirect.txt -o api-response.txt -w '%{http_code}' -H "Authorization: Bearer $env:GH_TOKEN" "${{ github.api_url }}/repos/${{ github.repository }}/actions/jobs/${{ matrix.job }}/logs"
           if ($LASTEXITCODE -ne 0 -or $status -ne '302') {
             Write-Output "::error::GitHub job log API returned HTTP $status."
             exit 1
@@ -30,7 +33,7 @@ jobs:
             exit 1
           }
           $lines = Get-Content original.txt
-          $failures = $lines | Select-String -Pattern 'failed|timed out|canceled|TimeoutException|TargetDump|\berror\b' -Context 1,5
+          $failures = $lines | Select-String -Pattern 'Dropping message|dead letter|ActorInitialization|routingtests|keyboard-presentation|starv' -Context 1,3
           $message = if ($failures) { ($failures | Out-String -Width 400) } else { ($lines | Select-Object -Last 55) -join "`n" }
           $message = $message.Substring(0, [Math]::Min($message.Length, 28000))
           Write-Output "::notice::$($message.Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A'))"
