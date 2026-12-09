@@ -125,6 +125,46 @@ public sealed class KeyboardInputTests
     }
 
     [Theory]
+    [InlineData(0x42, "client.tab.previous")]
+    [InlineData(0x4E, "client.tab.next")]
+    [InlineData(0x48, "pane.focus.left")]
+    [InlineData(0x4A, "pane.focus.down")]
+    [InlineData(0x4B, "pane.focus.up")]
+    [InlineData(0x4C, "pane.focus.right")]
+    [InlineData(0xBD, "pane.split.down")]
+    [InlineData(0xDC, "pane.split.right")]
+    [InlineData(0x54, "session.switch")]
+    [InlineData(0x56, "client.tab.switch")]
+    public void RexUsesSemanticNavigationWithoutSendingAKey(int virtualKey, string action)
+    {
+        var rex = new ForegroundWindow(1, DesktopApp.Rex);
+        var keyboard = new KeyboardInput();
+        var key = (KeyboardKey)virtualKey;
+
+        Assert.False(Tap(keyboard, key).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, rex).Swallow);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.RexAction(rex.Handle, action)), Tap(keyboard, key));
+        Assert.False(Tap(keyboard, key).Swallow);
+    }
+
+    [Theory]
+    [InlineData(0x54, "session.switch")]
+    [InlineData(0x56, "client.tab.switch")]
+    public void OpeningARexPickerReturnsToTypingEvenInStickyMode(int virtualKey, string action)
+    {
+        var rex = new ForegroundWindow(1, DesktopApp.Rex);
+        var keyboard = new KeyboardInput();
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, rex).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, rex).Swallow);
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.RexAction(rex.Handle, "pane.focus.left")),
+            Tap(keyboard, KeyboardKey.H));
+
+        Assert.Equal(new KeyboardDecision(true, new KeyboardCommand.RexAction(rex.Handle, action)),
+            Tap(keyboard, (KeyboardKey)virtualKey));
+        Assert.False(Tap(keyboard, KeyboardKey.H).Swallow);
+    }
+
+    [Theory]
     [InlineData((int)KeyboardKey.Escape)]
     [InlineData((int)KeyboardKey.CapsLock)]
     [InlineData((int)KeyboardKey.F)]

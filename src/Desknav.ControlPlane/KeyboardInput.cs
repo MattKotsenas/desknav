@@ -40,7 +40,7 @@ internal enum KeyboardKey
     Apostrophe = 0xDE,
 }
 
-internal enum DesktopApp { Other, Edge, Teams, CodeFlow }
+internal enum DesktopApp { Other, Edge, Teams, CodeFlow, Rex }
 internal enum DesktopSound { Hiyo, Horns }
 
 [Flags]
@@ -74,6 +74,7 @@ internal abstract record KeyboardCommand
     internal sealed record PlaySound(DesktopSound Sound) : KeyboardCommand;
     internal sealed record OpenKeymap : KeyboardCommand;
     internal sealed record Komorebi(string Verb, string? Argument = null, string? Option = null) : KeyboardCommand;
+    internal sealed record RexAction(nint Window, string Action) : KeyboardCommand;
     internal sealed record AppShortcut(nint Window, ShortcutChord First, params ImmutableArray<ShortcutChord> Remaining) : KeyboardCommand;
     internal sealed record OpenHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
     internal sealed record CloseHints(TargetDiscoveryRequestId RequestId) : KeyboardCommand;
@@ -219,7 +220,9 @@ internal sealed class KeyboardInput
             return CompleteWindowCommand(command);
 
         if (_mode == Mode.Window && AppKeyboardBindings.Find(_entryWindow, key) is { } binding)
-            return CompleteWindowCommand(binding);
+            return binding is KeyboardCommand.RexAction { Action: "session.switch" or "client.tab.switch" }
+                ? Finish(binding)
+                : CompleteWindowCommand(binding);
 
         return new KeyboardDecision(true);
     }

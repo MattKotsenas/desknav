@@ -289,6 +289,16 @@ loses its connection, it attempts to resubscribe; it does not replay desktop
 commands. Unexpected loss of the keyboard hook or a critical actor stops
 the host rather than restarting an owner with lost state.
 
+### Rex navigation supervision decision
+
+Rex shortcuts are optional; losing them must not stop desktop navigation.
+The Rex worker logs and skips expected failures such as an ambiguous
+window, an unavailable client, or a timeout. Its supervisor allows three
+worker restarts in one minute. It does not replay the failed shortcut: Rex
+may already have applied it. If the worker stops, the supervisor logs that
+Rex shortcuts are disabled until Desknav restarts. The host keeps running,
+and critical actors retain their existing shutdown policy.
+
 ## Verification
 
 Verification exercises message ordering and the observable desktop result at
