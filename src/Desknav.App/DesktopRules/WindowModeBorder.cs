@@ -98,9 +98,9 @@ internal sealed partial class WindowModeBorder : BackgroundService
                 return active;
 
             await Task.WhenAll(changes.Select(async colour => await _client.RunAsync(deadline.Token, "border-colour",
-                colour.Rgb.Red.ToString(CultureInfo.InvariantCulture),
-                colour.Rgb.Green.ToString(CultureInfo.InvariantCulture),
-                colour.Rgb.Blue.ToString(CultureInfo.InvariantCulture), "--window-kind", colour.Kind)));
+                colour.Rgb.R.ToString(CultureInfo.InvariantCulture),
+                colour.Rgb.G.ToString(CultureInfo.InvariantCulture),
+                colour.Rgb.B.ToString(CultureInfo.InvariantCulture), "--window-kind", colour.Kind)));
             while (true)
             {
                 var reported = KomorebiJson.ReadBorderColours(await _client.RunAsync(deadline.Token, "global-state"));

@@ -46,10 +46,22 @@ internal static class KomorebiJson
     {
         var state = JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.PauseState)
             ?? throw new JsonException("Missing Komorebi state.");
-        return Boolean(state.IsPaused);
+        return ReadBoolean(state.IsPaused);
     }
 
-    internal static bool? Boolean(JsonElement value) => value.ValueKind switch
+    internal static KomorebiWindow ReadWindow(JsonElement element) =>
+        ToWindow(element.Deserialize(KomorebiJsonContext.Default.Window)
+            ?? throw new JsonException("Missing Komorebi window."));
+
+    internal static KomorebiWindow ToWindow(Window window)
+    {
+        if (window.Hwnd == 0 || window.Hwnd < nint.MinValue || window.Hwnd > nint.MaxValue)
+            throw new JsonException("Invalid Komorebi window handle.");
+
+        return new KomorebiWindow((nint)window.Hwnd, window.Exe ?? string.Empty, window.Title ?? string.Empty);
+    }
+
+    internal static bool? ReadBoolean(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.True => true,
         JsonValueKind.False => false,
@@ -73,10 +85,7 @@ internal static class KomorebiJson
     }
 }
 
-internal sealed record KomorebiRgb(
-    [property: JsonPropertyName("r")] byte Red,
-    [property: JsonPropertyName("g")] byte Green,
-    [property: JsonPropertyName("b")] byte Blue);
+internal sealed record KomorebiRgb(byte R, byte G, byte B);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,

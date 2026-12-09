@@ -28,7 +28,7 @@ public sealed class LiveKomorebiReplayTests
                 content[1].ValueKind == JsonValueKind.Object && content[1].TryGetProperty("hwnd", out _))
             {
                 var expected = LegacyKomorebi.KomorebiState.ParseWindow(content[1]);
-                var actual = KomorebiState.ParseWindow(content[1]);
+                var actual = KomorebiJson.ReadWindow(content[1]);
                 Assert.Equal((expected.Handle, expected.Executable, expected.Title),
                     (actual.Handle, actual.Executable, actual.Title));
             }
@@ -41,9 +41,9 @@ public sealed class LiveKomorebiReplayTests
         {
             Assert.NotNull(color);
             var source = raw.RootElement.GetProperty("border_colours").GetProperty(kind);
-            Assert.Equal(source.GetProperty("r").GetByte(), color.Red);
-            Assert.Equal(source.GetProperty("g").GetByte(), color.Green);
-            Assert.Equal(source.GetProperty("b").GetByte(), color.Blue);
+            Assert.Equal(source.GetProperty("r").GetByte(), color.R);
+            Assert.Equal(source.GetProperty("g").GetByte(), color.G);
+            Assert.Equal(source.GetProperty("b").GetByte(), color.B);
         }
 
         Assert.True(colours.ContainsKey("single"));

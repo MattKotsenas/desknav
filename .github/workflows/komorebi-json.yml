@@ -46,6 +46,16 @@ jobs:
           $env:DESKNAV_WIRE_CAPTURE = "$PWD/wire-results"
           dotnet test --project tests/Desknav.App.Tests -c Release --no-build --explicit only --filter-method '*.ReadsLiveKomorebiStateAndEventsAndRestoresBorderColours' --minimum-expected-tests 1 --report-xunit-trx --report-xunit-trx-filename live.trx --results-directory "$PWD/wire-results"
           exit $LASTEXITCODE
+      - name: Describe the baseline capture without logging window identifiers
+        shell: pwsh
+        run: |
+          $state = Get-Content baseline-wire/state.json -Raw | ConvertFrom-Json
+          $global = Get-Content baseline-wire/global-state.json -Raw | ConvertFrom-Json
+          $kinds = @(Get-Content baseline-wire/events.jsonl | ForEach-Object {
+            $event = ($_ | ConvertFrom-Json).event
+            if ($event -is [string]) { $event } else { $event.type }
+          })
+          Write-Output "::notice::Replayed state ($(@($state.monitors.elements).Count) monitors), global-state ($(@($global.border_colours.PSObject.Properties.Name).Count) border colours), and $($kinds.Count) notifications: $($kinds -join ', ')"
       - name: Report TRX outcomes
         if: ${{ !cancelled() }}
         uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525

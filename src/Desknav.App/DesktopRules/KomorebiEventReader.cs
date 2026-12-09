@@ -170,7 +170,7 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
                 content.GetArrayLength() == 2 &&
                 content[0].ValueKind == JsonValueKind.String)
             {
-                return KomorebiState.ParseWindow(content[1]);
+                return KomorebiJson.ReadWindow(content[1]);
             }
 
             InvalidWindowTuple(kind);

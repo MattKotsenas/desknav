@@ -36,10 +36,6 @@ internal sealed class KomorebiState
     internal static KomorebiState Parse(JsonElement state) =>
         FromWire(state.Deserialize(KomorebiJsonContext.Default.State));
 
-    internal static KomorebiWindow ParseWindow(JsonElement window) =>
-        FromWireWindow(window.Deserialize(KomorebiJsonContext.Default.Window)
-            ?? throw new JsonException("Missing Komorebi window."));
-
     private static KomorebiState FromWire(KomorebiJson.State? state)
     {
         if (state is null)
@@ -48,7 +44,7 @@ internal sealed class KomorebiState
         var windows = new List<KomorebiWindow>();
         var bounds = new List<PhysicalRect?>();
         var focused = ReadRing(state.Monitors, ReadMonitor);
-        return new KomorebiState(windows, focused, bounds, KomorebiJson.Boolean(state.IsPaused));
+        return new KomorebiState(windows, focused, bounds, KomorebiJson.ReadBoolean(state.IsPaused));
 
         Focus? ReadMonitor(KomorebiJson.Monitor monitor)
         {
@@ -80,18 +76,10 @@ internal sealed class KomorebiState
 
         Focus ReadWindow(KomorebiJson.Window element, bool isTile)
         {
-            var window = FromWireWindow(element);
+            var window = KomorebiJson.ToWindow(element);
             windows.Add(window);
             return new Focus(window, isTile);
         }
-    }
-
-    private static KomorebiWindow FromWireWindow(KomorebiJson.Window window)
-    {
-        if (window.Hwnd == 0 || window.Hwnd < nint.MinValue || window.Hwnd > nint.MaxValue)
-            throw new JsonException("Invalid Komorebi window handle.");
-
-        return new KomorebiWindow((nint)window.Hwnd, window.Exe ?? string.Empty, window.Title ?? string.Empty);
     }
 
     private sealed record Focus(KomorebiWindow Window, bool IsTile);
