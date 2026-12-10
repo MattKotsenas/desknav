@@ -26,17 +26,28 @@ public sealed class PointerOutlineTests
         foreach (var frame in frames)
         {
             using var reader = new BinaryReader(new MemoryStream(frame));
-            Assert.Equal(0, reader.ReadUInt16());
-            Assert.Equal(2, reader.ReadUInt16());
-            Assert.Equal(1, reader.ReadUInt16());
-            Assert.Equal(size, reader.ReadByte());
-            Assert.Equal(size, reader.ReadByte());
-            reader.BaseStream.Position = 10;
+            if (animate)
+            {
+                Assert.Equal(0, reader.ReadUInt16());
+                Assert.Equal(2, reader.ReadUInt16());
+                Assert.Equal(1, reader.ReadUInt16());
+                Assert.Equal(size, reader.ReadByte());
+                Assert.Equal(size, reader.ReadByte());
+                reader.BaseStream.Position = 10;
+            }
             var hotspotX = reader.ReadUInt16();
             var hotspotY = reader.ReadUInt16();
-            reader.BaseStream.Position = 18;
-            var dib = reader.ReadInt32();
-            reader.BaseStream.Position = dib + reader.ReadInt32();
+            var dib = 4;
+            if (animate)
+            {
+                reader.BaseStream.Position = 18;
+                dib = reader.ReadInt32();
+            }
+            reader.BaseStream.Position = dib;
+            var bitmapHeaderSize = reader.ReadInt32();
+            Assert.Equal(size, reader.ReadInt32());
+            Assert.Equal(2 * size, reader.ReadInt32());
+            reader.BaseStream.Position = dib + bitmapHeaderSize;
 
             var visible = new HashSet<(int X, int Y)>();
             for (var y = size - 1; y >= 0; y--)

@@ -88,10 +88,15 @@ internal static class PointerOutline
 
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer, Encoding.ASCII, leaveOpen: true);
+        var hotspotX = (ushort)(bitmap.HotspotX + dx);
+        var hotspotY = (ushort)(bitmap.HotspotY + dy);
         if (!animate)
         {
             PaintOutline(0);
-            WriteFrame(writer, image, bitmap, dx, dy);
+            // A static RT_CURSOR resource starts with two hotspot words, not a CUR directory.
+            writer.Write(hotspotX);
+            writer.Write(hotspotY);
+            WriteBitmap(writer, image, width, height);
             return buffer.ToArray();
         }
 
@@ -109,7 +114,7 @@ internal static class PointerOutline
                 for (var phase = 0; phase < Frames; phase++)
                 {
                     PaintOutline(phase);
-                    Chunk("icon", () => WriteFrame(writer, image, bitmap, dx, dy));
+                    Chunk("icon", () => WriteFrame(writer, image, width, height, hotspotX, hotspotY));
                 }
             });
         });
@@ -137,10 +142,8 @@ internal static class PointerOutline
         }
     }
 
-    private static void WriteFrame(BinaryWriter writer, uint[] image, PointerBitmap bitmap, int dx, int dy)
+    private static void WriteFrame(BinaryWriter writer, uint[] image, int width, int height, ushort hotspotX, ushort hotspotY)
     {
-        var width = bitmap.Width;
-        var height = bitmap.Height;
         var maskStride = (width + 31) / 32 * 4;
         var xorBytes = height * width * 4;
 
@@ -150,11 +153,17 @@ internal static class PointerOutline
         writer.Write((byte)width);
         writer.Write((byte)height);
         writer.Write((ushort)0);
-        writer.Write((ushort)(bitmap.HotspotX + dx));
-        writer.Write((ushort)(bitmap.HotspotY + dy));
+        writer.Write(hotspotX);
+        writer.Write(hotspotY);
         writer.Write(40 + xorBytes + height * maskStride);
         writer.Write(22);
+        WriteBitmap(writer, image, width, height);
+    }
 
+    private static void WriteBitmap(BinaryWriter writer, uint[] image, int width, int height)
+    {
+        var maskStride = (width + 31) / 32 * 4;
+        var xorBytes = height * width * 4;
         writer.Write(40);
         writer.Write(width);
         writer.Write(height * 2);

@@ -14,13 +14,15 @@ internal static partial class WindowsPointerCursor
 
     internal static PointerBitmap CaptureNormalArrow() => Capture(LoadNormalArrow(), requireStatic: true);
 
-    internal static Replacement? Install(byte[] encoded, bool animate, PointerBitmap original)
+    internal static unsafe Replacement? Install(byte[] resource, PointerBitmap original)
     {
         var normal = LoadNormalArrow();
         if (!Capture(normal, requireStatic: true).SameImage(original))
             return null; // The normal role changed since preparation.
 
-        var cursor = LoadOutline(encoded, animate);
+        nint cursor;
+        fixed (byte* bits = resource)
+            cursor = CreateIconFromResourceEx(bits, (uint)resource.Length, 0, 0x00030000, 0, 0, 0);
         Check(cursor != 0, "Load the generated pointer cursor from memory");
         nint previous = 0;
         try
@@ -42,21 +44,6 @@ internal static partial class WindowsPointerCursor
             if (previous != 0)
                 _ = DestroyCursor(previous);
         }
-    }
-
-    private static unsafe nint LoadOutline(byte[] encoded, bool animate)
-    {
-        if (!animate)
-        {
-            // RT_CURSOR is the CUR bitmap preceded by its two hotspot words.
-            var resource = new byte[4 + encoded.Length - 22];
-            encoded.AsSpan(10, 4).CopyTo(resource);
-            encoded.AsSpan(22).CopyTo(resource.AsSpan(4));
-            encoded = resource;
-        }
-
-        fixed (byte* bits = encoded)
-            return CreateIconFromResourceEx(bits, (uint)encoded.Length, 0, 0x00030000, 0, 0, 0);
     }
 
     internal sealed class Replacement(nint previous, PointerBitmap outline)

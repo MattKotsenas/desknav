@@ -21,14 +21,14 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
         try
         {
             var bitmap = WindowsPointerCursor.CaptureNormalArrow();
-            var animate = WindowsPointerCursor.AnimationsEnabled();
-            var cursor = PointerOutline.Encode(bitmap, animate);
+            var outline = PointerOutline.Encode(bitmap, WindowsPointerCursor.AnimationsEnabled());
+
             await foreach (var active in _mode.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
                 stoppingToken.ThrowIfCancellationRequested();
                 if (active)
                 {
-                    replacement ??= WindowsPointerCursor.Install(cursor, animate, bitmap);
+                    replacement ??= WindowsPointerCursor.Install(outline, bitmap);
                 }
                 else if (replacement is not null)
                 {
@@ -52,7 +52,6 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
                 try { replacement.Restore(); }
                 catch (Exception error) when (error is Win32Exception or NotSupportedException) { CursorUnavailable(error); }
             }
-
         }
     }
 

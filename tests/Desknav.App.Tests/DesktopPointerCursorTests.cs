@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using Desknav.App.DesktopRules;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Win32;
 
 namespace Desknav.App.Tests;
 
@@ -31,6 +32,9 @@ public sealed class DesktopPointerCursorTests
                     provider.GetRequiredService<TimeProvider>()));
             }).Build();
 
+        string[] ReadCursorFiles() => Directory.GetFiles(Path.GetTempPath(), "desknav-pointer-*");
+        var schemeBeforeStartup = ReadCursorRegistry();
+        Assert.Empty(ReadCursorFiles());
         await host.StartAsync(token);
         var stopped = false;
         try
@@ -57,13 +61,16 @@ public sealed class DesktopPointerCursorTests
                     await Task.WhenAny(exited, Task.Delay(50, token)).WaitAsync(token);
                 if (File.Exists(request))
                 {
-                    Assert.Empty(Directory.EnumerateFiles(Path.GetTempPath(), "desknav-pointer-*"));
+                    Assert.Empty(ReadCursorFiles());
+                    Assert.Equal(schemeBeforeStartup, ReadCursorRegistry());
                     if (Environment.GetEnvironmentVariable("DESKNAV_EXPECT_STATIC") is null)
                         Assert.Throws<NotSupportedException>(() => WindowsPointerCursor.CaptureNormalArrow());
                     else
                         Assert.NotNull(WindowsPointerCursor.CaptureNormalArrow());
                     await host.StopAsync(token);
                     stopped = true;
+                    Assert.Empty(ReadCursorFiles());
+                    Assert.Equal(schemeBeforeStartup, ReadCursorRegistry());
                 }
                 await exited;
                 var report = await stdout + await stderr;
@@ -81,6 +88,14 @@ public sealed class DesktopPointerCursorTests
             if (!stopped)
                 await host.StopAsync(CancellationToken.None);
         }
+    }
+
+    private static string ReadCursorRegistry()
+    {
+        using var cursors = Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors");
+        Assert.NotNull(cursors);
+        return string.Join("\n", cursors.GetValueNames().Order(StringComparer.Ordinal)
+            .Select(name => $"{name}: {cursors.GetValueKind(name)} = {cursors.GetValue(name)}"));
     }
 
     private sealed class ProbeKomorebiClient(TimeProvider time) : KomorebiClient(time)

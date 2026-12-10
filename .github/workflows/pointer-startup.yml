@@ -102,7 +102,7 @@ jobs:
           $out = dotnet test --project tests/Desknav.App.Tests/Desknav.App.Tests.csproj --configuration Release --no-build --explicit only --filter-class 'Desknav.App.Tests.DesktopPointerCursorTests' --parallel none --minimum-expected-tests 1 2>&1
           $status = $LASTEXITCODE
           $out | Write-Host
-          $out | Where-Object { "$_" -match 'Generated pointer|cursor cue|Startup did not|Error Message|Failed|Could not|Exception' } | Select-Object -First 8 | ForEach-Object { Write-Host "::notice::$_" }
+          $out | Where-Object { "$_" -match 'desknav-pointer-|Assert.Empty|Assert.Equal|cursor cue|Startup did not|Error Message|Failed|Could not|Exception' } | Select-Object -First 15 | ForEach-Object { Write-Host "::notice::$_" }
           if (Test-Path "$capture/probe.txt") {
             Write-Host ('::notice::' + ((Get-Content "$capture/probe.txt") -join ' | '))
           }
