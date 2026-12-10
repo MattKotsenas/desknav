@@ -1,0 +1,79 @@
+name: Verify pixel-identical Windows cursor outline
+on:
+  push:
+    branches: [feature/pointer-cursor-verification]
+    paths:
+      - '.github/workflows/normal-arrow-outline.yml'
+      - '.verification/cursor/outline_normal_arrow.py'
+      - '.verification/cursor/verify-normal-arrow.py'
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the isolated probe
+        working-directory: .verification/cursor
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'No Visual C++ installation found.' }
+          @"
+          @call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul
+          @if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /DUNICODE /D_UNICODE native-probe.cpp user32.lib gdi32.lib d3d11.lib dxgi.lib
+          "@ | Set-Content compile.cmd
+          $output = cmd /c compile.cmd 2>&1
+          $status = $LASTEXITCODE
+          $output | Write-Host
+          if ($status -ne 0) {
+            $output | ForEach-Object { Write-Host "::error::$_" }
+            exit $status
+          }
+      - name: Capture the Windows baseline and verify the padded animation
+        working-directory: .verification/cursor
+        shell: pwsh
+        run: |
+          function Report($lines) { $lines | ForEach-Object { Write-Host "::notice::$_" } }
+          python -m pip install Pillow
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path baseline, capture | Out-Null
+          Push-Location baseline
+          try {
+            $baseline = & ..\native-probe.exe --baseline 2>&1
+            $status = $LASTEXITCODE
+            Report $baseline
+            if ($status -ne 0) { exit $status }
+          } finally { Pop-Location }
+          $build = python outline_normal_arrow.py baseline\before-007.bgra capture\normal-rainbow.ani 2>&1
+          $status = $LASTEXITCODE
+          Report $build
+          if ($status -ne 0) { exit $status }
+          $cursor = (Resolve-Path capture\normal-rainbow.ani).Path
+          Push-Location capture
+          try {
+            $probe = & ..\native-probe.exe $cursor 2>&1
+            $status = $LASTEXITCODE
+            Report $probe
+            if ($status -ne 0) { exit $status }
+            $summary = python ..\capture-summary.py 2>&1
+            $status = $LASTEXITCODE
+            Report $summary
+            if ($status -ne 0) { exit $status }
+            $verify = python ..\verify-normal-arrow.py 2>&1
+            $status = $LASTEXITCODE
+            Report $verify
+            exit $status
+          } finally { Pop-Location }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: normal-arrow-outline
+          path: |
+            .verification/cursor/capture/native-capture.gif
+            .verification/cursor/capture/normal-rainbow.ani
+            .verification/cursor/capture/normal-rainbow.cur
+          retention-days: 2

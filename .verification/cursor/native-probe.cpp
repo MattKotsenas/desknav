@@ -185,6 +185,15 @@ struct Desktop {
             _wfopen_s(&out,file,L"wb");
             check(out != nullptr, "Could not write cursor data");
             std::fwrite(shapeBytes.data(),1,shapeBytes.size(),out); std::fclose(out);
+            POINT pos{};
+            check(GetCursorPos(&pos)!=FALSE, "Could not get the capture hotspot");
+            const int hotX = pos.x - pointer.Position.x - output.DesktopCoordinates.left;
+            const int hotY = pos.y - pointer.Position.y - output.DesktopCoordinates.top;
+            swprintf_s(file,L"%ls-%03d.meta",label,frame);
+            _wfopen_s(&out,file,L"wb");
+            check(out != nullptr, "Could not write cursor metadata");
+            std::fprintf(out,"%u %u %u %u %d %d\n",shape.Type,shape.Width,shape.Height,shape.Pitch,hotX,hotY);
+            std::fclose(out);
         }
     }
 };
@@ -228,6 +237,10 @@ int wmain(int argc, wchar_t** argv) {
                         desktop.pointer.Visible, desktop.shapeBytes.size());
         };
         sample(L"before",8);
+        if (std::wcscmp(argv[1],L"--baseline")==0) {
+            DestroyWindow(hwnd);
+            return 0;
+        }
         ModeCursor mode;
         POINT old{};
         check(GetCursorPos(&old)!=FALSE,"Could not read initial pointer position");

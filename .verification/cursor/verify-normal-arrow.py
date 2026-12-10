@@ -1,0 +1,28 @@
+"""Compare OS-provided pointer frames and composited capture at aligned hotspots."""
+from pathlib import Path
+from outline_normal_arrow import source
+
+def occupied(path):
+    w,h,hx,hy,pixels = source(path)
+    return {(x-hx,y-hy):px for y in range(h) for x in range(w)
+            if (px:=pixels[y*w+x])[3]}
+
+base = occupied(Path("before-007.bgra"))
+restored = occupied(Path("restored-007.bgra"))
+assert restored==base, "The restored normal arrow differs from the baseline."
+
+for label in ("light","dark"):
+    files=sorted(Path(".").glob(label+"-*.bgra"))
+    assert files, f"No OS cursor pixels captured in the {label} panel."
+    differences = {}
+    for file in files:
+        active=occupied(file)
+        differences[file.name]=sum(active.get(point)!=pixel for point,pixel in base.items())
+    first,last=min(differences.values()),max(differences.values())
+    extras=len(occupied(files[-1]).keys() - base.keys())
+    unique=len({f.read_bytes() for f in files})
+    print(f"{label}: {len(files)} samples, {unique} different frames, {extras} new border pixels; "
+          f"{first}–{last} baseline body pixels changed.")
+    assert unique==24, f"{label}: did not capture all 24 outline phases"
+    assert extras>0, f"{label}: no added outline"
+    assert last==0, f"{label}: body pixels are not pixel-identical (up to {last} changes)"
