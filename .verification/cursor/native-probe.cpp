@@ -263,6 +263,23 @@ int wmain(int argc, wchar_t** argv) {
             check(false, matching ? "Escape did not restore the configured cursor"
                                   : "Pointer mode did not install its animated outline");
         };
+        auto hotspot = [](HCURSOR cursor) {
+            ICONINFO info{};
+            check(GetIconInfo(cursor,&info)!=0,"Could not inspect the fixture cursor");
+            if (info.hbmColor) DeleteObject(info.hbmColor);
+            if (info.hbmMask) DeleteObject(info.hbmMask);
+            return POINT{static_cast<LONG>(info.xHotspot),static_cast<LONG>(info.yHotspot)};
+        };
+        auto samePoint = [](POINT a,POINT b) { return a.x==b.x && a.y==b.y; };
+        POINT temporaryIBeam{};
+        if (desknav) {
+            const auto previousIBeam=hotspot(LoadCursor(nullptr,IDC_IBEAM));
+            const auto copy=static_cast<HCURSOR>(CopyImage(LoadCursor(nullptr,IDC_ARROW),IMAGE_CURSOR,0,0,0));
+            check(copy!=nullptr,"Could not make a fixture I-beam replacement");
+            temporaryIBeam=hotspot(copy);
+            check(!samePoint(temporaryIBeam,previousIBeam),"The fixture I-beam must be distinguishable");
+            check(SetSystemCursor(copy,32513)!=0,"Could not install the fixture I-beam");
+        }
         const auto normalShape=desktop.shapeBytes;
         check(!normalShape.empty(),"No baseline Windows cursor shape was captured");
         if (desknav) {
@@ -292,6 +309,12 @@ int wmain(int argc, wchar_t** argv) {
             tap(VK_CAPITAL);
             tap(VK_SPACE);
             waitForCursorChange(normalShape,false);
+            tap(VK_CAPITAL);
+            waitForCursorChange(normalShape,true);
+            std::puts("Caps Lock restored the configured cursor.");
+            tap(VK_CAPITAL);
+            tap(VK_SPACE);
+            waitForCursorChange(normalShape,false);
             tap('F');
             waitForCursorChange(normalShape,true);
             std::puts("Hint entry restored the configured cursor.");
@@ -302,6 +325,9 @@ int wmain(int argc, wchar_t** argv) {
             std::ofstream("stop-requested").put('1');
             waitForCursorChange(normalShape,true);
             std::puts("Orderly shutdown restored the configured cursor.");
+            check(samePoint(temporaryIBeam,hotspot(LoadCursor(nullptr,IDC_IBEAM))),
+                  "Restoring the normal arrow overwrote the temporary I-beam");
+            std::puts("The temporary I-beam was not overwritten.");
         } else {
             mode.leave();
         }
