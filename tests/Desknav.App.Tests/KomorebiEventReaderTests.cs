@@ -1,10 +1,10 @@
 using System.IO;
 using System.IO.Pipes;
-using System.Text.Json;
 using System.Threading.Channels;
 using Desknav.App.DesktopRules;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.Tests;
 
@@ -15,9 +15,9 @@ public sealed class KomorebiEventReaderTests
     {
         using var stop = CreateTestDeadline();
         var client = new PipeClient();
-        var observations = Channel.CreateUnbounded<KomorebiEvent?>();
+        var observations = Channel.CreateUnbounded<(EventMessage Event, KomorebiState? State)?>();
         var run = CreateReader(client).RunAsync(
-            (notification, token) => observations.Writer.WriteAsync(notification, token).AsTask(),
+            (message, state, token) => observations.Writer.WriteAsync((message, state), token).AsTask(),
             () => observations.Writer.TryWrite(null),
             stop.Token);
 
@@ -31,50 +31,58 @@ public sealed class KomorebiEventReaderTests
                 await WriteFramesAsync(first, stop.Token,
                     "{broken",
                     """{"event":{"type":"\uDEAD"}}""",
+                    """{"event":"\uDEAD","state":{"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{},"state":{"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{"type":3},"state":{"monitors":{"focused":0,"elements":[]}}}""",
                     $$"""{"event":{"type":"AddSubscriberPipe","content":"{{firstName}}"},"state":{{FocusedState}}}""",
                     Frame("Hide", "ObjectHide", 41, emptyState),
                     Frame("Show", "ObjectShow", 42, emptyState),
-                    Frame("FocusChange", "SystemForeground", 42, "{}"),
+                    Frame("FocusChange", "SystemForeground", 42,
+                        """{"monitors":{"focused":0,"elements":[]},"is_paused":"false"}"""),
                     Frame("FocusChange", "SystemForeground", 42, FocusedState),
+                    """{"event":{"type":"FocusChange"},"state":{"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{"type":"FocusChange","content":null},"state":{"monitors":{"focused":0,"elements":[]}}}""",
                     """{"event":{"type":"Show","content":[]},"state":{"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{"type":"Show","content":["ObjectShow",{"hwnd":0}]},"state":{"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":{"content":["ObjectShow",{"hwnd":44}],"type":"Show"}}""",
+                    """{"event":{"type":"TogglePause"},"state":{"is_paused":true,"monitors":{"focused":0,"elements":[]}}}""",
+                    """{"event":"TogglePause","state":{"is_paused":false,"monitors":{"focused":0,"elements":[]}}}""",
                     """{"event":{"type":"Destroy","content":["ObjectDestroy",{"hwnd":42}]}}""",
                     $$"""{"event":{"type":"MoveContainerToMonitorNumber","content":1},"state":{{FocusedState}}}""");
 
-                var subscribed = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("AddSubscriberPipe", subscribed.Kind);
-                Assert.Null(subscribed.Window);
+                var subscribed = await NextNotificationAsync();
+                Assert.IsType<AddSubscriberPipe>(subscribed.Event);
                 Assert.Equal((nint)42, subscribed.State?.FocusedHandle);
 
-                var show = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("Show", show.Kind);
-                Assert.Equal(new KomorebiWindow(42, "ms-teams.exe", "Meeting"), show.Window);
+                var show = await NextNotificationAsync();
+                var window = Assert.IsType<Show>(show.Event).Window;
+                Assert.Equal(new KomorebiWindow(42, "ms-teams.exe", "Meeting"), window);
                 Assert.Empty(Assert.IsType<KomorebiState>(show.State).TrackedHandles);
 
-                var focus = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("FocusChange", focus.Kind);
-                Assert.Equal(show.Window, focus.Window);
-                Assert.Null(focus.State);
-
-                var focusWithState = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("FocusChange", focusWithState.Kind);
-                var state = Assert.IsType<KomorebiState>(focusWithState.State);
+                var focus = await NextNotificationAsync();
+                Assert.Equal(window, Assert.IsType<FocusChange>(focus.Event).Window);
+                var state = Assert.IsType<KomorebiState>(focus.State);
                 Assert.Equal((nint)42, state.FocusedHandle);
                 Assert.True(state.TrackedHandles.SetEquals([(nint)42]));
 
-                var stateOnly = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("Show", stateOnly.Kind);
-                Assert.Null(stateOnly.Window);
-                Assert.NotNull(stateOnly.State);
+                var typeLast = await NextNotificationAsync();
+                Assert.Equal((nint)44, Assert.IsType<Show>(typeLast.Event).Window.Handle);
+                Assert.Null(typeLast.State);
 
-                var destroy = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("Destroy", destroy.Kind);
-                Assert.Equal((nint)42, destroy.Window?.Handle);
+                var paused = await NextNotificationAsync();
+                Assert.IsType<TogglePause>(paused.Event);
+                Assert.True(paused.State?.IsPaused);
+
+                var resumed = await NextNotificationAsync();
+                Assert.IsType<TogglePause>(resumed.Event);
+                Assert.False(resumed.State?.IsPaused);
+
+                var destroy = await NextNotificationAsync();
+                Assert.Equal((nint)42, Assert.IsType<Destroy>(destroy.Event).Window.Handle);
                 Assert.Null(destroy.State);
 
-                var moved = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-                Assert.Equal("MoveContainerToMonitorNumber", moved.Kind);
-                Assert.Null(moved.Window);
-                Assert.Equal(1, moved.MoveMonitorIndex);
+                var moved = await NextNotificationAsync();
+                Assert.Equal(1, Assert.IsType<MoveToMonitor>(moved.Event).MonitorIndex);
                 Assert.Equal((nint)42, moved.State?.FocusedHandle);
             }
 
@@ -84,10 +92,15 @@ public sealed class KomorebiEventReaderTests
             Assert.NotEqual(firstName, secondName);
 
             await using var second = await ConnectAsync(secondName, stop.Token);
-            await WriteFramesAsync(second, stop.Token, Frame("Show", "ObjectShow", 43, null));
-            var next = Assert.IsType<KomorebiEvent>(await observations.Reader.ReadAsync(stop.Token));
-            Assert.Equal("Show", next.Kind);
-            Assert.Equal((nint)43, next.Window?.Handle);
+            await WriteFramesAsync(second, stop.Token,
+                """{"event":{"type":"FutureEvent","content":{"unknown":"format"}},"state":{"monitors":{"focused":0,"elements":[]}}}""",
+                Frame("Show", "ObjectShow", 43, null));
+            var seed = await NextNotificationAsync();
+            Assert.IsType<EventMessage>(seed.Event);
+            Assert.NotNull(seed.State);
+
+            var next = await NextNotificationAsync();
+            Assert.Equal((nint)43, Assert.IsType<Show>(next.Event).Window.Handle);
             Assert.Null(next.State);
 
             Assert.False(client.Commands.Reader.TryPeek(out _));
@@ -102,6 +115,9 @@ public sealed class KomorebiEventReaderTests
             stop.Cancel();
             await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         }
+
+        async Task<(EventMessage Event, KomorebiState? State)> NextNotificationAsync() =>
+            Assert.NotNull(await observations.Reader.ReadAsync(stop.Token));
     }
 
     [Fact]
@@ -110,7 +126,7 @@ public sealed class KomorebiEventReaderTests
         using var stop = CreateTestDeadline();
         var client = new PipeClient(failFirstSubscribe: true);
         var run = CreateReader(client).RunAsync(
-            (_, _) => throw new InvalidOperationException("No pipe writer connected."),
+            (_, _, _) => throw new InvalidOperationException("No pipe writer connected."),
             () => { },
             stop.Token);
 
@@ -141,7 +157,7 @@ public sealed class KomorebiEventReaderTests
         var time = new ObservableClock();
         var reader = new KomorebiEventReader(client, NullLogger<KomorebiEventReader>.Instance, time);
         var run = reader.RunAsync(
-            (_, _) => throw new InvalidOperationException("No pipe writer connected."),
+            (_, _, _) => throw new InvalidOperationException("No pipe writer connected."),
             () => { },
             stop.Token);
 
@@ -245,19 +261,10 @@ public sealed class KomorebiEventReaderTests
         await writer.FlushAsync(token);
     }
 
-    private static string Frame(string kind, string reason, long handle, string? state)
-    {
-        using var snapshot = JsonDocument.Parse(state ?? "null");
-        return JsonSerializer.Serialize(new
-        {
-            @event = new
-            {
-                type = kind,
-                content = new object[] { reason, new { hwnd = handle, exe = "ms-teams.exe", title = "Meeting" } },
-            },
-            state = snapshot.RootElement,
-        });
-    }
+    private static string Frame(string kind, string reason, long handle, string? state) =>
+        FormattableString.Invariant($$"""
+            {"event":{"type":"{{kind}}","content":["{{reason}}",{"hwnd":{{handle}},"exe":"ms-teams.exe","title":"Meeting"}]},"state":{{state ?? "null"}}}
+            """);
 
     private const string FocusedState = """{"monitors":{"focused":0,"elements":[{"workspaces":{"focused":0,"elements":[{"layer":"Floating","containers":{"focused":0,"elements":[]},"floating_windows":{"focused":0,"elements":[{"hwnd":42,"exe":"ms-teams.exe","title":"Meeting"}]}}]}}]}}""";
 

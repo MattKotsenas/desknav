@@ -1,12 +1,13 @@
 using Microsoft.Extensions.Logging;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.DesktopRules;
 
 internal sealed partial class RexSshWindowRule(WindowRuleDesktop desktop, ILogger logger)
 {
-    internal void Observe(KomorebiEvent notification)
+    internal void Observe(EventMessage message)
     {
-        if (notification is not { Kind: "Show" or "TitleUpdate", Window: { } window } || !IsTransport(window))
+        if (message is not (Show or TitleUpdate) || message is not WindowEvent { Window: var window } || !IsTransport(window))
             return;
 
         try

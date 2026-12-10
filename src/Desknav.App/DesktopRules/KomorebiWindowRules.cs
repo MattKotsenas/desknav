@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.DesktopRules;
 
@@ -33,14 +34,14 @@ internal sealed class KomorebiWindowRules : BackgroundService
         await _reader.RunAsync(Receive, teams.Reset, stoppingToken);
     }
 
-    private Task Receive(KomorebiEvent notification, CancellationToken cancellationToken)
+    private Task Receive(EventMessage message, KomorebiState? state, CancellationToken cancellationToken)
     {
-        if (notification.Kind is ("AddSubscriberPipe" or "TogglePause") && notification.State?.IsPaused == false)
+        if (message is (AddSubscriberPipe or TogglePause) && state?.IsPaused == false)
             _refreshBorder?.Invoke();
 
-        _ = _teams.Observe(notification, cancellationToken);
-        _serena.Observe(notification);
-        _rexSsh.Observe(notification);
+        _ = _teams.Observe(message, state, cancellationToken);
+        _serena.Observe(message);
+        _rexSsh.Observe(message);
         return Task.CompletedTask;
     }
 }

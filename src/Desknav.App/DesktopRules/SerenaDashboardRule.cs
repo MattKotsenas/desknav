@@ -1,12 +1,13 @@
 using Microsoft.Extensions.Logging;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.DesktopRules;
 
 internal sealed partial class SerenaDashboardRule(WindowRuleDesktop desktop, ILogger logger)
 {
-    internal void Observe(KomorebiEvent notification)
+    internal void Observe(EventMessage message)
     {
-        if (notification is not { Kind: "Show", Window: { } shown } || !IsDashboard(shown))
+        if (message is not Show { Window: var shown } || !IsDashboard(shown))
             return;
 
         try

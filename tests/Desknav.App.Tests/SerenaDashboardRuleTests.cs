@@ -1,5 +1,6 @@
 using Desknav.App.DesktopRules;
 using Microsoft.Extensions.Logging.Abstractions;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.Tests;
 
@@ -22,7 +23,12 @@ public sealed class SerenaDashboardRuleTests
         if (liveExe is not null)
             desktop.LiveWindows.Add(shown.Handle, new KomorebiWindow(shown.Handle, liveExe, liveTitle!));
 
-        rule.Observe(new(kind, shown, null));
+        rule.Observe(kind switch
+        {
+            "Show" => new Show(shown),
+            "FocusChange" => new FocusChange(shown),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        });
 
         Assert.Equal(closes ? [shown.Handle] : Array.Empty<nint>(), desktop.Closed);
     }

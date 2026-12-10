@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
 using Microsoft.Extensions.Logging.Abstractions;
+using static Desknav.App.DesktopRules.KomorebiNotificationJson;
 
 namespace Desknav.App.Tests;
 
@@ -17,22 +18,22 @@ public sealed class TeamsWindowPlacementTests
         var client = new RecordingClient();
         var desktop = new TestDesktop { Foreground = Teams.Handle };
         await using var rule = Create(client, desktop);
-        var alreadyOpen = new KomorebiEvent("AddSubscriberPipe", null, Snapshot(OtherTeams.Handle));
-        Assert.Null(Observe(rule, alreadyOpen));
-        Assert.Null(Observe(rule, new("Show", OtherTeams, null)));
-        Assert.Null(Observe(rule, new("FocusChange", OtherTeams, Snapshot(OtherTeams.Handle))));
-        Assert.Null(Observe(rule, Focus()));
+        var alreadyOpen = new AddSubscriberPipe();
+        Assert.Null(Observe(rule, alreadyOpen, Snapshot(OtherTeams.Handle)));
+        Assert.Null(Observe(rule, new Show(OtherTeams)));
+        Assert.Null(Observe(rule, new FocusChange(OtherTeams), Snapshot(OtherTeams.Handle)));
+        Assert.Null(Focus(rule));
 
-        Assert.Null(Observe(rule, new("Show", Teams, null)));
+        Assert.Null(Observe(rule, new Show(Teams)));
         Assert.Empty(client.Commands);
-        await Complete(Observe(rule, Focus()));
-        Assert.Null(Observe(rule, new("Show", Teams, null)));
-        Assert.Null(Observe(rule, Focus()));
+        await Complete(Focus(rule));
+        Assert.Null(Observe(rule, new Show(Teams)));
+        Assert.Null(Focus(rule));
         Assert.Equal(["promote"], client.Commands);
 
-        Assert.Null(Observe(rule, new("Destroy", Teams with { Executable = "" }, null)));
-        Assert.Null(Observe(rule, new("Show", Teams, null)));
-        await Complete(Observe(rule, Focus()));
+        Assert.Null(Observe(rule, new Destroy(Teams with { Executable = "" })));
+        Assert.Null(Observe(rule, new Show(Teams)));
+        await Complete(Focus(rule));
         Assert.Equal(["promote", "promote"], client.Commands);
     }
 
@@ -47,10 +48,10 @@ public sealed class TeamsWindowPlacementTests
         await using var rule = Create(client, desktop, clock);
         SeedAndShow(rule);
         clock.Advance(TimeSpan.FromMilliseconds(elapsedMs));
-        Assert.Null(Observe(rule, new("Show", Teams, null)));
+        Assert.Null(Observe(rule, new Show(Teams)));
         Assert.Empty(client.Commands);
 
-        var placement = Observe(rule, Focus());
+        var placement = Focus(rule);
         if (shouldPlace)
             await Complete(placement);
         else
@@ -72,20 +73,20 @@ public sealed class TeamsWindowPlacementTests
         await using var rule = Create(client, desktop);
         SeedAndShow(rule);
 
-        var observed = refusal switch
+        var state = refusal switch
         {
-            "missing-state" => Focus() with { State = null },
-            "unfocused-in-state" => Focus() with { State = Snapshot(OtherTeams.Handle) },
-            "floating-team" => Focus() with { State = KomorebiState.Parse(SnapshotJson(Teams.Handle, floating: true)) },
-            _ => Focus(docked: true),
+            "missing-state" => null,
+            "unfocused-in-state" => Snapshot(OtherTeams.Handle),
+            "floating-team" => KomorebiState.Parse(SnapshotJson(Teams.Handle, floating: true)),
+            _ => Snapshot(Teams.Handle, docked: true),
         };
-        var refused = Observe(rule, observed);
+        var refused = Observe(rule, new FocusChange(Teams), state);
         if (refused is not null)
             await Complete(refused);
         Assert.Empty(client.Commands);
 
         desktop.Foreground = Teams.Handle;
-        Assert.Null(Observe(rule, Focus()));
+        Assert.Null(Focus(rule));
         Assert.Empty(client.Commands);
     }
 
@@ -111,7 +112,7 @@ public sealed class TeamsWindowPlacementTests
         SeedAndShow(rule);
 
         var state = Snapshot(Teams.Handle, docked: scenario != "missing", duplicate: scenario == "duplicate-bounds");
-        await Complete(Observe(rule, new("FocusChange", Teams, state)));
+        await Complete(Observe(rule, new FocusChange(Teams), state));
         Assert.Equal(["promote"], client.Commands);
     }
 
@@ -141,7 +142,7 @@ public sealed class TeamsWindowPlacementTests
         await using var rule = Create(client, desktop);
         SeedAndShow(rule);
 
-        var placement = Assert.IsAssignableFrom<Task>(Observe(rule, Focus(docked: true)));
+        var placement = Assert.IsAssignableFrom<Task>(Focus(rule, docked: true));
         await client.MoveStarted.Task.WaitAsync(deadline.Token);
         Assert.Equal(["move-to-monitor 1"], client.Commands);
 
@@ -155,10 +156,10 @@ public sealed class TeamsWindowPlacementTests
         if (outcome == "disconnect")
             rule.Reset();
         else if (outcome == "destroy")
-            Assert.Null(Observe(rule, new("Destroy", Teams, null)));
+            Assert.Null(Observe(rule, new Destroy(Teams)));
         else
-            Assert.Null(Observe(rule, new("MoveContainerToMonitorNumber", null,
-                Snapshot(outcome == "wrong-managed-window" ? OtherTeams.Handle : Teams.Handle, docked: true), 1)));
+            Assert.Null(Observe(rule, new MoveToMonitor(1),
+                Snapshot(outcome == "wrong-managed-window" ? OtherTeams.Handle : Teams.Handle, docked: true)));
 
         client.FinishMove.TrySetResult(outcome != "command-failed");
         await placement.WaitAsync(deadline.Token);
@@ -169,7 +170,7 @@ public sealed class TeamsWindowPlacementTests
             desktop.Foreground = Teams.Handle;
             desktop.LiveWindows.Add(Teams.Handle, Teams);
             SeedAndShow(rule);
-            Assert.Null(Observe(rule, Focus()));
+            Assert.Null(Focus(rule));
             Assert.Equal(["move-to-monitor 1"], client.Commands);
         }
     }
@@ -203,8 +204,8 @@ public sealed class TeamsWindowPlacementTests
         return stop;
     }
 
-    private static Task? Observe(TeamsWindowPlacement rule, KomorebiEvent notification) =>
-        rule.Observe(notification, TestContext.Current.CancellationToken);
+    private static Task? Observe(TeamsWindowPlacement rule, EventMessage message, KomorebiState? state = null) =>
+        rule.Observe(message, state, TestContext.Current.CancellationToken);
 
     private static Task Complete(Task? placement) =>
         Assert.IsAssignableFrom<Task>(placement).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -214,12 +215,12 @@ public sealed class TeamsWindowPlacementTests
 
     private static void SeedAndShow(TeamsWindowPlacement rule)
     {
-        Assert.Null(Observe(rule, new("AddSubscriberPipe", null, Snapshot())));
-        Assert.Null(Observe(rule, new("Show", Teams, null)));
+        Assert.Null(Observe(rule, new AddSubscriberPipe(), Snapshot()));
+        Assert.Null(Observe(rule, new Show(Teams)));
     }
 
-    private static KomorebiEvent Focus(bool docked = false) =>
-        new("FocusChange", Teams, Snapshot(Teams.Handle, docked));
+    private static Task? Focus(TeamsWindowPlacement rule, bool docked = false) =>
+        Observe(rule, new FocusChange(Teams), Snapshot(Teams.Handle, docked));
 
     private sealed class RecordingClient(bool holdMove = false) : KomorebiClient(TimeProvider.System)
     {

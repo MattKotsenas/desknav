@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
@@ -11,13 +12,14 @@ internal sealed partial class WindowModeBorder : BackgroundService
     private static readonly TimeSpan PaintTimeout = TimeSpan.FromSeconds(5);
 
     // Catppuccin Mocha colours from the legacy WM indicator and Komorebi theme.
-    private static readonly (string Kind, string Red, string Green, string Blue)[] RestingColours =
+    private static readonly (string Kind, Func<KomorebiJson.BorderColours, KomorebiRgb?> Read, KomorebiRgb Rgb)[] RestingColours =
     [
-        ("single", "116", "199", "236"),
-        ("stack", "203", "166", "247"),
-        ("monocle", "245", "194", "231"),
-        ("floating", "249", "226", "175"),
+        ("single", colours => colours.Single, new(116, 199, 236)),
+        ("stack", colours => colours.Stack, new(203, 166, 247)),
+        ("monocle", colours => colours.Monocle, new(245, 194, 231)),
+        ("floating", colours => colours.Floating, new(249, 226, 175)),
     ];
+    private static readonly KomorebiRgb ActiveColour = new(166, 227, 161);
 
     private readonly KomorebiClient _client;
     private readonly TimeProvider _time;
@@ -85,34 +87,35 @@ internal sealed partial class WindowModeBorder : BackgroundService
         using var deadline = new CancellationTokenSource(PaintTimeout, _time);
         try
         {
-            using var before = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "global-state"));
+            var current = await ReadGlobalStateAsync(deadline.Token);
             var expected = active
-                ? RestingColours.Select(colour => (colour.Kind, Red: "166", Green: "227", Blue: "161")).ToArray()
+                ? RestingColours.Select(colour => (colour.Kind, colour.Read, Rgb: ActiveColour)).ToArray()
                 : RestingColours;
-            var current = before.RootElement.GetProperty("border_colours");
             // Readback cannot distinguish a redundant write from the value already
             // in Komorebi. Only send colours that actually need to change.
-            var changes = expected.Where(colour => !HasColour(current, colour)).ToArray();
+            var changes = expected.Where(colour => colour.Read(current.BorderColours) != colour.Rgb).ToArray();
             if (changes.Length == 0)
                 return active;
 
             await Task.WhenAll(changes.Select(async colour => await _client.RunAsync(deadline.Token, "border-colour",
-                colour.Red, colour.Green, colour.Blue, "--window-kind", colour.Kind)));
+                colour.Rgb.R.ToString(CultureInfo.InvariantCulture),
+                colour.Rgb.G.ToString(CultureInfo.InvariantCulture),
+                colour.Rgb.B.ToString(CultureInfo.InvariantCulture), "--window-kind", colour.Kind)));
             while (true)
             {
-                using var global = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "global-state"));
-                var reported = global.RootElement.GetProperty("border_colours");
-                if (expected.All(colour => HasColour(reported, colour)))
+                var reported = await ReadGlobalStateAsync(deadline.Token);
+                if (expected.All(colour => colour.Read(reported.BorderColours) == colour.Rgb))
                     return active;
 
-                using var state = JsonDocument.Parse(await _client.RunAsync(deadline.Token, "state"));
-                if (state.RootElement.TryGetProperty("is_paused", out var paused) && paused.ValueKind == JsonValueKind.True)
+                var state = JsonSerializer.Deserialize(await _client.RunAsync(deadline.Token, "state"),
+                    KomorebiJsonContext.Default.PauseState) ?? throw new JsonException("Missing Komorebi state.");
+                if (state.IsPaused == true)
                     return null;
 
                 await Task.Delay(TimeSpan.FromMilliseconds(40), _time, deadline.Token);
             }
         }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or TimeoutException or JsonException or KeyNotFoundException ||
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or TimeoutException or JsonException ||
                                   ex is OperationCanceledException && deadline.IsCancellationRequested)
         {
             // A failed batch may have changed some colours. Retry on the next intent or at shutdown.
@@ -121,14 +124,9 @@ internal sealed partial class WindowModeBorder : BackgroundService
         }
     }
 
-    private static bool HasColour(JsonElement colours, (string Kind, string Red, string Green, string Blue) expected) =>
-        colours.TryGetProperty(expected.Kind, out var rgb) && rgb.ValueKind == JsonValueKind.Object &&
-        Component(rgb, "r", expected.Red) && Component(rgb, "g", expected.Green) &&
-        Component(rgb, "b", expected.Blue);
-
-    private static bool Component(JsonElement rgb, string name, string expected) =>
-        rgb.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number &&
-        value.GetRawText() == expected;
+    private async Task<KomorebiJson.GlobalState> ReadGlobalStateAsync(CancellationToken token) =>
+        JsonSerializer.Deserialize(await _client.RunAsync(token, "global-state"), KomorebiJsonContext.Default.GlobalState)
+        ?? throw new JsonException("Missing Komorebi global state.");
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Komorebi did not confirm the resting border colours. See the shutdown instructions in the Desknav README.")]
     private partial void RestingColoursUnconfirmed();
