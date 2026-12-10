@@ -56,6 +56,10 @@ finish after its activation ends.
 - For a **window shortcut**, compare the command span's
   `desknav.queue.wait_ms` with the child Komorebi call. Socket EOF
   sequences calls. Check the desktop separately to confirm the effect.
+- For a **Rex shortcut**, compare the queue wait on `desknav.rex.route` and
+  `desknav.rex.command` with the `desknav.rex.client_lookup` and
+  `desknav.rex.action` spans. The action span measures the CLI round trip,
+  not the start of Rex's on-screen animation.
 
 ### Send scrubbed diagnostics to a shared receiver
 

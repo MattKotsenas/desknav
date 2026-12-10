@@ -48,6 +48,8 @@ internal static class DesknavRuntime
                     services.AddSingleton<WindowModeBorder>();
                     services.AddSingleton<SweepFocusGate>();
                     services.AddSingleton<IWindowSweepSurface, WindowsSweepSurface>();
+                    services.AddSingleton<IRexTransport, RexProcessTransport>();
+                    services.AddSingleton<RexDispatch>();
                     services.AddSingleton(provider => new WindowReacquisition(
                         provider.GetRequiredService<KomorebiClient>(),
                         provider.GetRequiredService<ILogger<WindowReacquisition>>(),

@@ -22,6 +22,7 @@ internal static class AppKeyboardBindings
             {
                 KeyboardKey.B => "client.tab.previous",
                 KeyboardKey.N => "client.tab.next",
+                KeyboardKey.C => "client.tab.new",
                 KeyboardKey.H => "pane.focus.left",
                 KeyboardKey.J => "pane.focus.down",
                 KeyboardKey.K => "pane.focus.up",
@@ -30,6 +31,8 @@ internal static class AppKeyboardBindings
                 KeyboardKey.Backslash => "pane.split.right",
                 KeyboardKey.T => "session.switch",
                 KeyboardKey.V => "client.tab.switch",
+                KeyboardKey.X => "pane.close",
+                KeyboardKey.Z => "pane.zoom",
                 _ => null,
             };
             return action is null ? null : new KeyboardCommand.RexAction(handle, action);

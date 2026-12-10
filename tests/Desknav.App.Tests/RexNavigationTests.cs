@@ -12,35 +12,71 @@ public sealed class RexNavigationTests
         {"clients":[{"connection_state":"connected","info":{"kind":"app"},"principal":{"kind":"windows_peer","pid":3},"client_id":"app:rex"}]}
         """;
 
-    [Theory]
-    [InlineData("none", true)]
-    [InlineData("focus changed", false)]
-    [InlineData("second window", false)]
-    public async Task ActionRequiresAnUnambiguousForegroundAfterClientLookup(string change, bool dispatch)
+    [Fact]
+    public async Task ActionCachesClientIdPerProcessAndRequeriesForANewProcess()
     {
         var desktop = new Desktop();
-        var requests = new List<string[]>();
-        var rex = new RexDispatch(desktop, (_, args) => Run(args));
+        var transport = new FakeTransport(request => request == "list"
+            ? desktop.Foreground.ProcessId == 3
+                ? Clients
+                : """{"clients":[{"connection_state":"connected","info":{"kind":"app"},"principal":{"kind":"windows_peer","pid":9},"client_id":"app:rex-2"}]}"""
+            : "");
+        using var rex = new RexDispatch(desktop, transport);
+        var token = TestContext.Current.CancellationToken;
 
-        Assert.Equal(dispatch, await rex.TryRunAsync(
-            new KeyboardCommand.RexAction(Rex.Handle, "pane.split.right"), TestContext.Current.CancellationToken));
+        Assert.True(await rex.TryRunAsync(new KeyboardCommand.RexAction(Rex.Handle, "pane.split.right"), token));
+        Assert.True(await rex.TryRunAsync(new KeyboardCommand.RexAction(Rex.Handle, "client.tab.next"), token));
 
-        if (dispatch)
-            Assert.Collection(requests,
-                lookup => Assert.Equal(["client", "ls", "--json"], lookup),
-                effect => Assert.Equal(["-C", "app:rex", "do", "pane.split.right"], effect));
-        else
-            Assert.Equal(["client", "ls", "--json"], Assert.Single(requests));
+        var restarted = new SweepWindowIdentity(10, 11, 9);
+        desktop.Foreground = restarted;
+        Assert.True(await rex.TryRunAsync(new KeyboardCommand.RexAction(restarted.Handle, "pane.zoom"), token));
 
-        Task<string> Run(string[] args)
+        Assert.Equal(
+            ["list", "do app:rex pane.split.right", "do app:rex client.tab.next", "list", "do app:rex-2 pane.zoom"],
+            transport.Requests);
+    }
+
+    [Fact]
+    public async Task FocusChangeDuringClientLookupSkipsAction()
+    {
+        var desktop = new Desktop();
+        var transport = new FakeTransport(request =>
         {
-            requests.Add(args);
-            if (change == "focus changed")
+            if (request == "list")
                 desktop.Foreground = new(4, 5, 6);
-            if (change == "second window")
-                desktop.Windows.Add(Window(Rex with { Handle = 4 }));
-            return Task.FromResult(Clients);
-        }
+            return Clients;
+        });
+        using var rex = new RexDispatch(desktop, transport);
+
+        Assert.False(await rex.TryRunAsync(
+            new KeyboardCommand.RexAction(Rex.Handle, "pane.split.right"), TestContext.Current.CancellationToken));
+        Assert.Equal("list", Assert.Single(transport.Requests));
+    }
+
+    [Fact]
+    public async Task ActionFailureResetsTransportAndCacheWithoutReplaying()
+    {
+        var desktop = new Desktop();
+        var doAttempts = 0;
+        var transport = new FakeTransport(request =>
+        {
+            if (request == "list")
+                return Clients;
+            if (++doAttempts == 1)
+                throw new RexDispatch.RexCommandException("pipe broken");
+            return "";
+        });
+        using var rex = new RexDispatch(desktop, transport);
+        var token = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<RexDispatch.RexCommandException>(() =>
+            rex.TryRunAsync(new KeyboardCommand.RexAction(Rex.Handle, "pane.split.right"), token));
+        Assert.Equal(1, transport.Resets);
+
+        Assert.True(await rex.TryRunAsync(new KeyboardCommand.RexAction(Rex.Handle, "client.tab.next"), token));
+        Assert.Equal(
+            ["list", "do app:rex pane.split.right", "list", "do app:rex client.tab.next"],
+            transport.Requests);
     }
 
     [Theory]
@@ -49,12 +85,8 @@ public sealed class RexNavigationTests
     [InlineData("""{"clients":[{"connection_state":"connected","info":{"kind":"app"},"principal":{"kind":"windows_peer","pid":3},"client_id":null},{"connection_state":"connected","info":{"kind":"app"},"principal":{"kind":"windows_peer","pid":3},"client_id":"app:rex"}]}""", false)]
     public async Task UnusableClientListNeverDispatchesAnAction(string unusable, bool malformed)
     {
-        var requests = new List<string[]>();
-        var rex = new RexDispatch(new Desktop(), (_, args) =>
-        {
-            requests.Add(args);
-            return Task.FromResult(unusable);
-        });
+        var transport = new FakeTransport(_ => unusable);
+        using var rex = new RexDispatch(new Desktop(), transport);
         var action = new KeyboardCommand.RexAction(Rex.Handle, "pane.split.right");
         var token = TestContext.Current.CancellationToken;
 
@@ -63,7 +95,7 @@ public sealed class RexNavigationTests
         else
             Assert.False(await rex.TryRunAsync(action, token));
 
-        Assert.Equal(["client", "ls", "--json"], Assert.Single(requests));
+        Assert.Equal("list", Assert.Single(transport.Requests));
     }
 
     [Fact]
@@ -124,6 +156,24 @@ public sealed class RexNavigationTests
         }
     }
 
+    private sealed class FakeTransport(Func<string, string> handle) : IRexTransport
+    {
+        internal List<string> Requests { get; } = [];
+        internal int Resets { get; private set; }
+
+        public Task<string> SendAsync(string request, CancellationToken stopping)
+        {
+            Requests.Add(request);
+            return Task.FromResult(handle(request));
+        }
+
+        public void Reset() => Resets++;
+
+        public void Dispose()
+        {
+        }
+    }
+
     private sealed class Watcher : ReceiveActor
     {
         public Watcher(IActorRef actor, TaskCompletionSource stopped)
@@ -162,14 +212,10 @@ public sealed class RexNavigationTests
         }
     }
 
-    private static SweepWindow Window(SweepWindowIdentity identity) =>
-        new(identity, "", "", 100, 100, true, false, false, false, false);
-
     private sealed class Desktop : IWindowSweepSurface
     {
         internal SweepWindowIdentity Foreground { get; set; } = Rex;
-        internal List<SweepWindow> Windows { get; } = [Window(Rex)];
-        public IReadOnlyList<SweepWindow> Enumerate() => Windows;
+        public IReadOnlyList<SweepWindow> Enumerate() => throw new NotSupportedException();
         public SweepWindowIdentity? GetForeground() => Foreground;
         public SweepWindowIdentity? GetIdentity(nint handle) => throw new NotSupportedException();
         public void RequestForeground(nint handle) => throw new NotSupportedException();

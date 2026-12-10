@@ -5,38 +5,66 @@ using System.Text.Json.Serialization;
 
 using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 
 namespace Desknav.App;
 
-internal sealed class RexDispatch(
-    IWindowSweepSurface desktop, Func<CancellationToken, string[], Task<string>> run)
+internal interface IRexTransport : IDisposable
 {
-    internal RexDispatch(IWindowSweepSurface desktop) : this(desktop, RunAsync)
-    {
-    }
+    Task<string> SendAsync(string request, CancellationToken stopping);
+    void Reset();
+}
+
+internal sealed class RexDispatch(IWindowSweepSurface desktop, IRexTransport transport) : IDisposable
+{
+    private (uint ProcessId, string ClientId)? _cachedClient;
 
     internal async Task<bool> TryRunAsync(KeyboardCommand.RexAction command, CancellationToken stopping)
     {
-        if (desktop.GetForeground() is not { } target || target.Handle != command.Window ||
-            !IsOnlyRexWindow(target))
+        if (desktop.GetForeground() is not { } target || target.Handle != command.Window)
             return false;
 
-        var clients = await run(stopping, ["client", "ls", "--json"]);
-        if (FindAppClient(clients, target.ProcessId) is not { } client ||
-            !IsOnlyRexWindow(target) || desktop.GetForeground() != target)
-            return false;
+        string? client;
+        if (_cachedClient is { } cached && cached.ProcessId == target.ProcessId)
+        {
+            client = cached.ClientId;
+        }
+        else
+        {
+            using (DesknavTrace.Start("desknav.rex.client_lookup"))
+            {
+                var clients = await transport.SendAsync("list", stopping);
+                client = FindAppClient(clients, target.ProcessId);
+            }
+            if (client is null)
+                return false;
 
-        await run(stopping, ["-C", client, "do", command.Action]);
-        return true;
+            _cachedClient = (target.ProcessId, client);
+            if (desktop.GetForeground() != target)
+                return false;
+        }
+
+        try
+        {
+            using (DesknavTrace.Start("desknav.rex.action"))
+                await transport.SendAsync($"do {client} {command.Action}", stopping);
+            return true;
+        }
+        catch
+        {
+            _cachedClient = null;
+            transport.Reset();
+            throw;
+        }
     }
 
-    // A Rex client ID identifies a process, not a desktop window. Don't use
-    // titles or the server's active tab to choose among windows.
-    private bool IsOnlyRexWindow(SweepWindowIdentity target) =>
-        desktop.Enumerate().Where(window => window.Identity.ProcessId == target.ProcessId &&
-                window.Visible && !window.Child && !window.ToolWindow && !window.NoActivate)
-            .Select(static window => window.Identity)
-            .SequenceEqual([target]);
+    internal void Reset()
+    {
+        _cachedClient = null;
+        transport.Reset();
+    }
+
+    public void Dispose() => transport.Dispose();
 
     private static string? FindAppClient(string json, uint processId)
     {
@@ -69,43 +97,136 @@ internal sealed class RexDispatch(
         [property: JsonPropertyName("kind")] string? Kind,
         [property: JsonPropertyName("pid")] uint? Pid);
 
-    private static async Task<string> RunAsync(CancellationToken stopping, string[] arguments)
+    internal sealed class RexCommandException(string message) : Exception(message);
+}
+
+internal sealed class RexProcessTransport : IRexTransport
+{
+    private const string LoopScript = """
+        while true do
+          local line = io.read("*l")
+          if not line then break end
+          local ok, res
+          if line == "list" then
+            ok, res = pcall(rex.call, "client.list")
+            if ok then res = rex.json.encode(res) end
+          else
+            local cid, action = line:match("^do%s+(%S+)%s+(%S+)$")
+            if cid then
+              ok, res = pcall(rex.call, "client.perform", { client_id = cid, action = action, timeout_ms = 3000 })
+              if ok then res = "" end
+            else
+              ok, res = false, "invalid request"
+            end
+          end
+          io.write((ok and "OK " or "ERR ") .. tostring(res):gsub("[\r\n]+", " ") .. "\n")
+          io.flush()
+        end
+        """;
+
+    private Process? _process;
+    private string? _lastError;
+
+    public async Task<string> SendAsync(string request, CancellationToken stopping)
     {
+        stopping.ThrowIfCancellationRequested();
+        var process = EnsureStarted();
+        try
+        {
+            await process.StandardInput.WriteLineAsync(request.AsMemory(), stopping);
+            await process.StandardInput.FlushAsync(stopping);
+            var line = await process.StandardOutput.ReadLineAsync(stopping);
+            if (line is null)
+            {
+                var detail = Volatile.Read(ref _lastError);
+                Reset();
+                throw new RexDispatch.RexCommandException(string.IsNullOrWhiteSpace(detail)
+                    ? "rex.com closed its output stream."
+                    : $"rex.com exited: {detail}");
+            }
+
+            if (line.StartsWith("OK ", StringComparison.Ordinal))
+                return line[3..];
+            if (line == "OK")
+                return "";
+
+            Reset();
+            var error = line.StartsWith("ERR ", StringComparison.Ordinal)
+                ? line[4..]
+                : $"Unexpected rex.com response: {line}";
+            throw new RexDispatch.RexCommandException(error);
+        }
+        catch (OperationCanceledException)
+        {
+            Reset();
+            throw;
+        }
+        catch (IOException)
+        {
+            Reset();
+            throw;
+        }
+    }
+
+    public void Reset()
+    {
+        var process = _process;
+        _process = null;
+        Volatile.Write(ref _lastError, null);
+        if (process is null)
+            return;
+
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.StandardInput.Close();
+                if (!process.WaitForExit(200))
+                {
+                    process.Kill();
+                    process.WaitForExit(200);
+                }
+            }
+        }
+        finally
+        {
+            process.Dispose();
+        }
+    }
+
+    public void Dispose() => Reset();
+
+    private Process EnsureStarted()
+    {
+        if (_process is { HasExited: false })
+            return _process;
+
+        Reset();
         var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Superlogical", "Rex", "rex.com");
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
         // Use the local named pipe, not a target inherited from a terminal.
         start.Environment.Remove("REX_SERVER");
         start.ArgumentList.Add("--autostart=false");
-        start.ArgumentList.Add("--timeout");
-        start.ArgumentList.Add("3s");
-        foreach (var argument in arguments)
-            start.ArgumentList.Add(argument);
+        start.ArgumentList.Add("do");
+        start.ArgumentList.Add("-e");
+        start.ArgumentList.Add(LoopScript);
 
-        stopping.ThrowIfCancellationRequested();
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start rex.com.");
-        try
+        var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start rex.com.");
+        process.ErrorDataReceived += (_, args) =>
         {
-            var output = process.StandardOutput.ReadToEndAsync(stopping);
-            var error = process.StandardError.ReadToEndAsync(stopping);
-            await process.WaitForExitAsync(stopping);
-            if (process.ExitCode != 0)
-                throw new RexCommandException($"rex.com exited with code {process.ExitCode}: {await error}");
-            return await output;
-        }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-        {
-            if (!process.HasExited)
-                process.Kill();
-            throw;
-        }
+            if (!string.IsNullOrWhiteSpace(args.Data))
+                Volatile.Write(ref _lastError, args.Data);
+        };
+        process.BeginErrorReadLine();
+        _process = process;
+        return process;
     }
-
-    internal sealed class RexCommandException(string message) : Exception(message);
 }

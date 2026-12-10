@@ -2,11 +2,12 @@ using Akka.Actor;
 using Akka.Event;
 
 using Desknav.ControlPlane;
+using Desknav.ControlPlane.Diagnostics;
 
 namespace Desknav.App;
 
 // Rex is optional; keep its worker outside the critical actor restart policy.
-internal sealed class RexNavigationSupervisor : ReceiveActor
+internal sealed class RexNavigationSupervisor : TraceableActor
 {
     public RexNavigationSupervisor(Props workerProps)
     {
@@ -22,8 +23,11 @@ internal sealed class RexNavigationSupervisor : ReceiveActor
         });
         Receive<KeyboardCommand.RexAction>(action =>
         {
+            using var route = DesknavTrace.Start("desknav.rex.route");
             if (available)
                 worker.Forward(action);
+            else
+                route?.SetTag("desknav.outcome", "worker_stopped");
         });
     }
 

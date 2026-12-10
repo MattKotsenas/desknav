@@ -89,19 +89,22 @@ using a shortcut that sends its own modifiers.
 
 ### Rex
 
-Requires one Rex desktop window and Rex Remote Control. These shortcuts call
-Rex actions directly; they do not type into the pane. Desknav skips the action
-if the foreground changes before dispatch or it sees more than one eligible
-window for the local Rex client. Rex addresses the app, not the desktop
-window, so a focus change after dispatch can still affect Rex.
+Requires Rex Remote Control. These shortcuts call Rex actions directly; they
+do not type into the pane. Desknav skips the action if the foreground changes
+before dispatch or it cannot identify the local Rex client. Rex addresses the
+app, not the desktop window, so multiple Rex windows or a focus change after
+dispatch can still affect another window.
 
 | Key | Action |
 | --- | --- |
 | `b` / `n` | Previous / next tab |
+| `c` | Open a new tab |
 | `h` / `j` / `k` / `l` | Focus the split to the left / down / up / right |
 | `-` / `\\` | Split below / to the right |
 | `v` | Open Rex's tab picker |
 | `t` | Open Rex's session switcher |
+| `x` | Close the focused pane |
+| `z` | Toggle zoom on the focused pane |
 
 Opening either picker exits Desknav window mode so Rex receives typing and Escape.
 

@@ -39,7 +39,7 @@ internal sealed partial class RuntimeGuardian : TraceableActor
         LocalDesktopActions localActions,
         KomorebiClient komorebiClient,
         SweepFocusGate sweepFocusGate,
-        IWindowSweepSurface windows,
+        RexDispatch rexDispatch,
         TimeProvider time,
         TracingOptions trace,
         ILogger<RuntimeGuardian> diagnostics)
@@ -82,7 +82,7 @@ internal sealed partial class RuntimeGuardian : TraceableActor
         Receive<KeyboardCommand.CloseHints>(command => coordinator.Tell(command, Self));
         var rex = Context.ActorOf(
             Props.Create(() => new RexNavigationSupervisor(
-                Props.Create(() => new RexNavigationActor(windows, stopping)))),
+                Props.Create(() => new RexNavigationActor(rexDispatch, stopping)))),
             "rex-navigation");
         Receive<KeyboardCommand.RexAction>(rex.Forward);
         Receive<KeyboardCommand>(commands.Forward);

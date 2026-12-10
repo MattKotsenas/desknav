@@ -127,6 +127,7 @@ public sealed class KeyboardInputTests
     [Theory]
     [InlineData(0x42, "client.tab.previous")]
     [InlineData(0x4E, "client.tab.next")]
+    [InlineData(0x43, "client.tab.new")]
     [InlineData(0x48, "pane.focus.left")]
     [InlineData(0x4A, "pane.focus.down")]
     [InlineData(0x4B, "pane.focus.up")]
@@ -135,6 +136,8 @@ public sealed class KeyboardInputTests
     [InlineData(0xDC, "pane.split.right")]
     [InlineData(0x54, "session.switch")]
     [InlineData(0x56, "client.tab.switch")]
+    [InlineData(0x58, "pane.close")]
+    [InlineData(0x5A, "pane.zoom")]
     public void RexUsesSemanticNavigationWithoutSendingAKey(int virtualKey, string action)
     {
         var rex = new ForegroundWindow(1, DesktopApp.Rex);
