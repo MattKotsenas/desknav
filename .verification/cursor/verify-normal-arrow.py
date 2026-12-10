@@ -1,5 +1,6 @@
 """Compare OS-provided pointer frames and composited capture at aligned hotspots."""
 from pathlib import Path
+import sys
 from outline_normal_arrow import source
 
 def occupied(path):
@@ -8,6 +9,11 @@ def occupied(path):
             if (px:=pixels[y*w+x])[3]}
 
 base = occupied(Path("before-007.bgra"))
+if "--yellow" in sys.argv:
+    yellow=sum(a>=225 and r>=150 and g>=120 and b+45<min(r,g)
+               for b,g,r,a in base.values())
+    print(f"Built-in yellow cursor precondition: {yellow} saturated yellow baseline pixels.")
+    assert yellow>=10, "The baseline was not the configured yellow pointer."
 restored = occupied(Path("restored-007.bgra"))
 assert restored==base, "The restored normal arrow differs from the baseline."
 

@@ -201,6 +201,13 @@ struct Desktop {
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2) { std::fputs("Pass an absolute path to the prototype .ani.\n",stderr); return 2; }
     try {
+        const bool desknav = std::wcscmp(argv[1],L"--desknav")==0;
+        auto tap = [](WORD key) {
+            INPUT inputs[2]{};
+            for (auto& input : inputs) { input.type=INPUT_KEYBOARD; input.ki.wVk=key; }
+            inputs[1].ki.dwFlags=KEYEVENTF_KEYUP;
+            check(SendInput(2,inputs,sizeof(INPUT))==2,"Could not send fixture key");
+        };
         SetProcessDPIAware();
         Desktop desktop;
         const RECT bounds=desktop.output.DesktopCoordinates;
@@ -244,7 +251,26 @@ int wmain(int argc, wchar_t** argv) {
         ModeCursor mode;
         POINT old{};
         check(GetCursorPos(&old)!=FALSE,"Could not read initial pointer position");
-        mode.enter(argv[1]);
+        auto waitForCursorChange = [&](const std::vector<BYTE>& previous, bool matching) {
+            const auto deadline = GetTickCount64()+4000;
+            do {
+                pump();
+                desktop.read(origin);
+                if (desktop.pointer.Visible && ((desktop.shapeBytes==previous)==matching))
+                    return;
+            } while (GetTickCount64()<deadline);
+            check(false, matching ? "Escape did not restore the configured cursor"
+                                  : "Pointer mode did not install its animated outline");
+        };
+        const auto normalShape=desktop.shapeBytes;
+        check(!normalShape.empty(),"No baseline Windows cursor shape was captured");
+        if (desknav) {
+            tap(VK_CAPITAL);
+            tap(VK_SPACE);
+            waitForCursorChange(normalShape,false);
+        } else {
+            mode.enter(argv[1]);
+        }
         POINT after{};
         check(GetCursorPos(&after)!=FALSE && old.x==after.x && old.y==after.y &&
             GetForegroundWindow()==hwnd,"Cursor swap moved the pointer or changed focus");
@@ -258,7 +284,12 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("Fixture click: (%d, %d)\n",clickedX,clickedY);
         check(SetCursorPos(origin.x+targetX+width/2,origin.y+targetY)!=FALSE,"Could not place pointer on dark panel");
         sample(L"dark",48);
-        mode.leave();
+        if (desknav) {
+            tap(VK_ESCAPE);
+            waitForCursorChange(normalShape,true);
+        } else {
+            mode.leave();
+        }
         check(SetCursorPos(origin.x+targetX,origin.y+targetY)!=FALSE,"Could not return to baseline point");
         sample(L"restored",8);
         DestroyWindow(hwnd);

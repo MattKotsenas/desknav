@@ -10,10 +10,32 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Identify the built-in pointer options
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build Desknav and its verification test
+        run: dotnet build desknav.slnx --configuration Release
+      - name: Build the isolated cursor capture fixture
+        working-directory: .verification/cursor
         shell: pwsh
         run: |
-          Get-ChildItem "$env:WINDIR\Cursors" | Where-Object Name -Match 'red|yel|color|gold|banana' | ForEach-Object { Write-Host "::notice::file: $($_.Name)" }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'No Visual C++ installation found.' }
+          @"
+          @call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul
+          @if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /DUNICODE /D_UNICODE native-probe.cpp user32.lib gdi32.lib d3d11.lib dxgi.lib
+          "@ | Set-Content compile.cmd
+          $out = cmd /c compile.cmd 2>&1
+          $status = $LASTEXITCODE
+          $out | Write-Host
+          if ($status) {
+            Write-Host ('::error::' + ($out -join ' | '))
+            exit $status
+          }
+      - name: Select the built-in yellow Windows pointer
+        shell: pwsh
+        run: |
           Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
           $root = [Windows.Automation.AutomationElement]::RootElement
           Start-Process 'ms-settings:easeofaccess-mousepointer'
@@ -36,7 +58,48 @@ jobs:
             $children = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
             $colors = $children | Where-Object { $_.Current.Name -match 'yellow|gold|red|green|color' }
           } until (($colors | Where-Object { $_.Current.Name -match 'yellow|gold|red|green' }) -or [DateTime]::UtcNow -ge $deadline)
-          $summary = @($colors | ForEach-Object { [string]::Join(' | ', @($_.Current.Name,$_.Current.AutomationId,$_.Current.ControlType.ProgrammaticName, (($_.GetSupportedPatterns() | ForEach-Object ProgrammaticName) -join ','))) }) -join ' / '
-          Write-Host "::notice::$summary"
+          $yellow = $colors | Where-Object { $_.Current.Name -eq 'Yellow' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
+          if (!$yellow) { throw 'The Windows recommended Yellow cursor color was not found.' }
+          $selection = $yellow.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
+          $selection.Select()
+          $deadline = [DateTime]::UtcNow.AddSeconds(5)
+          do { Start-Sleep -Milliseconds 150 } until ($selection.Current.IsSelected -or [DateTime]::UtcNow -ge $deadline)
+          if (!$selection.Current.IsSelected) { throw 'Windows did not select its Yellow cursor.' }
           $prefs = Get-ItemProperty HKCU:\Software\Microsoft\Accessibility
-          Write-Host "::notice::CursorType=$($prefs.CursorType), CursorColor=$($prefs.CursorColor)"
+          Write-Host "::notice::Selected the built-in Yellow swatch; CursorType=$($prefs.CursorType), CursorColor=$($prefs.CursorColor)"
+          Stop-Process -Name SystemSettings -ErrorAction SilentlyContinue
+      - name: Start Desknav and verify pointer mode against the yellow cursor
+        shell: pwsh
+        run: |
+          python -m pip install Pillow
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:DESKNAV_POINTER_PROBE = (Resolve-Path .verification/cursor/native-probe.exe).Path
+          $capture = New-Item -ItemType Directory -Path .verification/cursor/startup-capture
+          $env:DESKNAV_POINTER_CAPTURE = $capture.FullName
+          $out = dotnet test --project tests/Desknav.App.Tests/Desknav.App.Tests.csproj --configuration Release --no-build --explicit only --filter-class 'Desknav.App.Tests.DesktopPointerCursorTests' --parallel none --minimum-expected-tests 1 2>&1
+          $status = $LASTEXITCODE
+          $out | Write-Host
+          $out | Where-Object { "$_" -match 'Generated pointer|cursor cue|Startup did not|Error Message|Failed|Could not|Exception' } | Select-Object -First 8 | ForEach-Object { Write-Host "::notice::$_" }
+          if (Test-Path "$capture/probe.txt") {
+            Write-Host ('::notice::' + ((Get-Content "$capture/probe.txt") -join ' | '))
+          }
+          if ($status) { exit $status }
+          Push-Location $capture
+          try {
+            $summary = python ../capture-summary.py 2>&1
+            $status = $LASTEXITCODE
+            Write-Host ('::notice::' + ($summary -join ' | '))
+            if ($status) { exit $status }
+            $verify = python ../verify-normal-arrow.py --yellow 2>&1
+            $status = $LASTEXITCODE
+            Write-Host ('::notice::' + ($verify -join ' | '))
+            exit $status
+          } finally { Pop-Location }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: startup-yellow-cursor
+          path: |
+            .verification/cursor/startup-capture/native-capture.gif
+            .verification/cursor/startup-capture/probe.txt
+          retention-days: 2

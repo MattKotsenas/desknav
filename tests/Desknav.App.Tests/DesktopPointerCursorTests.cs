@@ -1,0 +1,82 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Threading;
+using Desknav.App.DesktopRules;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Desknav.App.Tests;
+
+public sealed class DesktopPointerCursorTests
+{
+    [Fact(Explicit = true)]
+    public async Task StartupGeneratesAnOutlineForTheConfiguredWindowsPointer()
+    {
+        var probe = Environment.GetEnvironmentVariable("DESKNAV_POINTER_PROBE");
+        var directory = Environment.GetEnvironmentVariable("DESKNAV_POINTER_CAPTURE");
+        Assert.True(File.Exists(probe), "The isolated native cursor capture probe is required.");
+        Assert.True(Directory.Exists(directory), "A dedicated capture directory is required.");
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = deadline.Token;
+        using var host = DesknavRuntime.CreateHostBuilder([], Dispatcher.CurrentDispatcher)
+            .ConfigureServices((_, services) =>
+            {
+                services.AddSingleton<KeyboardDesktop, ProbeKeyboardDesktop>();
+                services.AddSingleton<KomorebiClient, ProbeKomorebiClient>();
+                services.AddSingleton(provider => new WindowModeBorder(
+                    new WindowModeBorderTests.RecordingClient(),
+                    provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WindowModeBorder>>(),
+                    provider.GetRequiredService<TimeProvider>()));
+            }).Build();
+
+        await host.StartAsync(token);
+        try
+        {
+            var cursor = host.Services.GetRequiredService<PointerModeCursor>();
+            Assert.True(await cursor.Prepared.WaitAsync(token), "Startup did not prepare an outline for the configured cursor.");
+            var keyboard = host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single();
+            await keyboard.Ready.WaitAsync(token);
+
+            var start = new ProcessStartInfo(probe!)
+            {
+                WorkingDirectory = directory!,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add("--desknav");
+            using var capture = Process.Start(start) ?? throw new InvalidOperationException("Could not start cursor capture.");
+            try
+            {
+                var stdout = capture.StandardOutput.ReadToEndAsync(token);
+                var stderr = capture.StandardError.ReadToEndAsync(token);
+                await capture.WaitForExitAsync(token);
+                var report = await stdout + await stderr;
+                await File.WriteAllTextAsync(Path.Combine(directory!, "probe.txt"), report, token);
+                Assert.True(capture.ExitCode == 0, report);
+            }
+            finally
+            {
+                if (!capture.HasExited)
+                    capture.Kill(entireProcessTree: true);
+            }
+        }
+        finally
+        {
+            await host.StopAsync(token);
+        }
+    }
+
+    private sealed class ProbeKomorebiClient(TimeProvider time) : KomorebiClient(time)
+    {
+        internal override Task<string> RunAsync(CancellationToken cancellationToken, params string[] arguments) =>
+            Task.FromResult(string.Empty);
+    }
+
+    private sealed class ProbeKeyboardDesktop : KeyboardDesktop
+    {
+        internal override bool AcceptSimulatedInput => true;
+    }
+}

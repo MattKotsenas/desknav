@@ -99,6 +99,8 @@ internal static class DesknavRuntime
                         });
                     services.AddHostedService(provider => provider.GetRequiredService<WindowModeBorder>());
                     services.AddHostedService<KomorebiWindowRules>();
+                    services.AddSingleton<PointerModeCursor>();
+                    services.AddHostedService(provider => provider.GetRequiredService<PointerModeCursor>());
                     services.AddHostedService<SharpHookKeyboardService>();
                 });
     }
