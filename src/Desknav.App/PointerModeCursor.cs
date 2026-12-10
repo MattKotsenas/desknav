@@ -1,6 +1,4 @@
 using System.ComponentModel;
-using System.IO;
-using System.Security;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -19,26 +17,18 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        string? path = null;
         WindowsPointerCursor.Replacement? replacement = null;
         try
         {
             var bitmap = WindowsPointerCursor.CaptureNormalArrow();
             var animate = WindowsPointerCursor.AnimationsEnabled();
             var cursor = PointerOutline.Encode(bitmap, animate);
-            var file = Path.Combine(Path.GetTempPath(), $"desknav-pointer-{Guid.NewGuid():N}.{(animate ? "ani" : "cur")}");
-            await using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                path = file;
-                await output.WriteAsync(cursor, stoppingToken).ConfigureAwait(false);
-            }
-
             await foreach (var active in _mode.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
                 stoppingToken.ThrowIfCancellationRequested();
                 if (active)
                 {
-                    replacement ??= WindowsPointerCursor.Install(path, bitmap);
+                    replacement ??= WindowsPointerCursor.Install(cursor, animate, bitmap);
                 }
                 else if (replacement is not null)
                 {
@@ -51,7 +41,7 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
-        catch (Exception error) when (error is Win32Exception or NotSupportedException or IOException or UnauthorizedAccessException or SecurityException)
+        catch (Exception error) when (error is Win32Exception or NotSupportedException)
         {
             CursorUnavailable(error);
         }
@@ -62,11 +52,7 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
                 try { replacement.Restore(); }
                 catch (Exception error) when (error is Win32Exception or NotSupportedException) { CursorUnavailable(error); }
             }
-            if (path is not null)
-            {
-                try { File.Delete(path); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { CursorUnavailable(error); }
-            }
+
         }
     }
 

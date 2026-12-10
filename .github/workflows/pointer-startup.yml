@@ -118,6 +118,18 @@ jobs:
             Write-Host ('::notice::' + ($verify -join ' | '))
             exit $status
           } finally { Pop-Location }
+      - name: Report repository verification diagnostics
+        if: always() && matrix.animations == 'enabled'
+        shell: pwsh
+        run: |
+          $out = dotnet run --project eng/build.csproj 2>&1
+          $status = $LASTEXITCODE
+          $out | Write-Host
+          if ($status) {
+            $end = ($out | Select-Object -Last 25) -join ' | '
+            Write-Host ('::error::' + $end.Substring(0, [Math]::Min($end.Length, 3300)))
+            exit $status
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
