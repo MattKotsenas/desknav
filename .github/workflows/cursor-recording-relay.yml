@@ -46,6 +46,16 @@ jobs:
           data = base64.b64encode(Path("recording.der").read_bytes()).decode()
           chunks = [data[i:i+6000] for i in range(0, len(data), 6000)]
           assert len(chunks) <= 45, "Encrypted clip exceeds one annotation page"
-          for i, chunk in enumerate(chunks):
-              print(f"::notice::DN38 {i}/{len(chunks)} {chunk}")
+          rows = "\n".join(f"DN38 {i}/{len(chunks)} {chunk}" for i, chunk in enumerate(chunks))
+          Path("relay.txt").write_text(rows + "\n")
           PYTHON
+      - name: Send encrypted chunk group 1
+        run: sed -n '1,9s/^/::notice::/p' relay.txt
+      - name: Send encrypted chunk group 2
+        run: sed -n '10,18s/^/::notice::/p' relay.txt
+      - name: Send encrypted chunk group 3
+        run: sed -n '19,27s/^/::notice::/p' relay.txt
+      - name: Send encrypted chunk group 4
+        run: sed -n '28,36s/^/::notice::/p' relay.txt
+      - name: Send encrypted chunk group 5
+        run: sed -n '37,45s/^/::notice::/p' relay.txt
