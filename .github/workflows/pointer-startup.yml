@@ -1,0 +1,31 @@
+name: Verify startup-generated outline on a Windows colored cursor
+on:
+  push:
+    branches: [feature/pointer-startup-verification]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Identify the built-in pointer options
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:WINDIR\Cursors" | Where-Object Name -Match 'red|yel|color|gold|banana' | ForEach-Object { Write-Host "::notice::file: $($_.Name)" }
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+          $root = [Windows.Automation.AutomationElement]::RootElement
+          Start-Process 'ms-settings:easeofaccess-mousepointer'
+          $deadline = [DateTime]::UtcNow.AddSeconds(15)
+          do {
+            Start-Sleep -Milliseconds 400
+            $window = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -eq 'Settings' } | Select-Object -First 1
+            if ($window) {
+              $children = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+              $options = $children | Where-Object { $_.Current.Name -match 'pointer|custom|color|yellow|red' }
+              if ($options | Where-Object { $_.Current.Name -match 'pointer style|custom' }) { break }
+            }
+          } while ([DateTime]::UtcNow -lt $deadline)
+          $options | ForEach-Object { [string]::Join(' | ', @($_.Current.Name,$_.Current.AutomationId,$_.Current.ControlType.ProgrammaticName, (($_.GetSupportedPatterns() | ForEach-Object ProgrammaticName) -join ','))) } | ForEach-Object { Write-Host "::notice::$_" }
+          if (!$window -or !$options) { throw 'Did not find Windows pointer settings.' }
