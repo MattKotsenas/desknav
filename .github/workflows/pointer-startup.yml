@@ -2,6 +2,7 @@ name: Verify startup-generated outline on a Windows colored cursor
 on:
   push:
     branches: [feature/pointer-startup-verification]
+    paths-ignore: [.github/workflows/startup-yellow-relay.yml]
 permissions:
   contents: read
 jobs:
