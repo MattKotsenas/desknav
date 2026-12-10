@@ -166,7 +166,7 @@ struct Desktop {
                     for (int c=0;c<3;c++) dst[c]=src[3] ? dst[c]^src[c] : src[c];
                 } else if (shape.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR) {
                     const BYTE* src=shapeBytes.data()+y*shape.Pitch+x*4;
-                    for (int c=0;c<3;c++) dst[c]=static_cast<BYTE>((src[c]*src[3]+dst[c]*(255-src[3])+127)/255);
+                    for (int c=0;c<3;c++) dst[c]=static_cast<BYTE>(std::min(255,src[c]+(dst[c]*(255-src[3])+127)/255));
                 }
             }
         }

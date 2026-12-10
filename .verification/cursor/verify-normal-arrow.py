@@ -15,9 +15,14 @@ for label in ("light","dark"):
     files=sorted(Path(".").glob(label+"-*.bgra"))
     assert files, f"No OS cursor pixels captured in the {label} panel."
     differences = {}
+    first_examples = []
     for file in files:
         active=occupied(file)
-        differences[file.name]=sum(active.get(point)!=pixel for point,pixel in base.items())
+        changes=[(point,tuple(pixel),tuple(active.get(point,b"")))
+                 for point,pixel in base.items() if active.get(point)!=pixel]
+        differences[file.name]=len(changes)
+        if changes and not first_examples:
+            first_examples=changes[:10]
     first,last=min(differences.values()),max(differences.values())
     extras=len(occupied(files[-1]).keys() - base.keys())
     unique=len({f.read_bytes() for f in files})
@@ -25,4 +30,5 @@ for label in ("light","dark"):
           f"{first}–{last} baseline body pixels changed.")
     assert unique==24, f"{label}: did not capture all 24 outline phases"
     assert extras>0, f"{label}: no added outline"
+    if first_examples: print(f"Changed pixels (position, baseline BGRA, animation BGRA): {first_examples}")
     assert last==0, f"{label}: body pixels are not pixel-identical (up to {last} changes)"

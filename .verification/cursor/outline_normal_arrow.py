@@ -65,7 +65,12 @@ def main(baseline, output):
             red,green,blue = colorsys.hsv_to_rgb((angle-phase/FRAMES)%1,.85,1)
             pixels[y*nw+x] = bytes([round(blue*255),round(green*255),round(red*255),alpha])
         for (x,y),pixel in occupied.items():
-            pixels[y*nw+x] = pixel
+            blue,green,red,alpha = pixel
+            # DXGI returns premultiplied pixels, but the DIB loader premultiplies
+            # straight channels. Invert that step before encoding the cursor.
+            assert max(blue,green,red)<=alpha, "Baseline cursor pixels are not premultiplied."
+            straight = [min(255,(c*255+alpha//2)//alpha) for c in (blue,green,red)]
+            pixels[y*nw+x] = bytes([*straight,alpha])
         frames.append(cursor(nw,nh,hx+dx,hy+dy,pixels))
 
     assert len(set(frames)) == FRAMES
