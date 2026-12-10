@@ -147,15 +147,27 @@ struct Desktop {
         read(origin);
         if (!hasDesktop) return;
         auto pixels = crop;
-        if (pointer.Visible && shape.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR && !shapeBytes.empty()) {
+        if (pointer.Visible && !shapeBytes.empty()) {
             const int x0 = pointer.Position.x + output.DesktopCoordinates.left - origin.x;
             const int y0 = pointer.Position.y + output.DesktopCoordinates.top - origin.y;
-            for (UINT y=0; y<shape.Height; y++) for (UINT x=0; x<shape.Width; x++) {
+            const bool monochrome = shape.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME;
+            const UINT visibleHeight = monochrome ? shape.Height / 2 : shape.Height;
+            for (UINT y=0; y<visibleHeight; y++) for (UINT x=0; x<shape.Width; x++) {
                 const int cx=x0+static_cast<int>(x), cy=y0+static_cast<int>(y);
                 if (cx<0 || cx>=width || cy<0 || cy>=height) continue;
-                const BYTE* src=shapeBytes.data()+y*shape.Pitch+x*4;
                 BYTE* dst=pixels.data()+(cy*width+cx)*4;
-                for (int c=0;c<3;c++) dst[c]=static_cast<BYTE>((src[c]*src[3]+dst[c]*(255-src[3])+127)/255);
+                if (monochrome) {
+                    const int bit = 0x80 >> (x%8);
+                    const BYTE andMask = shapeBytes[y*shape.Pitch+x/8] & bit ? 255 : 0;
+                    const BYTE xorMask = shapeBytes[(y+visibleHeight)*shape.Pitch+x/8] & bit ? 255 : 0;
+                    for (int c=0;c<3;c++) dst[c]=(dst[c]&andMask)^xorMask;
+                } else if (shape.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR) {
+                    const BYTE* src=shapeBytes.data()+y*shape.Pitch+x*4;
+                    for (int c=0;c<3;c++) dst[c]=src[3] ? dst[c]^src[c] : src[c];
+                } else if (shape.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR) {
+                    const BYTE* src=shapeBytes.data()+y*shape.Pitch+x*4;
+                    for (int c=0;c<3;c++) dst[c]=static_cast<BYTE>((src[c]*src[3]+dst[c]*(255-src[3])+127)/255);
+                }
             }
         }
         wchar_t file[100]{};
@@ -168,7 +180,7 @@ struct Desktop {
             std::fputc(pixels[i+2],out); std::fputc(pixels[i+1],out); std::fputc(pixels[i],out);
         }
         std::fclose(out);
-        if (pointer.Visible && shape.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR && !shapeBytes.empty()) {
+        if (pointer.Visible && !shapeBytes.empty()) {
             swprintf_s(file,L"%ls-%03d.bgra",label,frame);
             _wfopen_s(&out,file,L"wb");
             check(out != nullptr, "Could not write cursor data");
@@ -197,6 +209,11 @@ int wmain(int argc, wchar_t** argv) {
         check(SetCursorPos(origin.x+targetX,origin.y+targetY)!=FALSE,"Could not place pointer");
         auto sample=[&](const wchar_t* name,int count) {
             for (int i=0;i<count;i++) { pump(); desktop.capture(origin,name,i); Sleep(40); }
+            CURSORINFO cursor{sizeof(CURSORINFO)};
+            check(GetCursorInfo(&cursor)!=FALSE,"Could not read current cursor metadata");
+            std::printf("%ls: cursor handle %p, flags %lu; duplicated shape type %u, visible %d, bytes %zu\n",
+                        name, static_cast<void*>(cursor.hCursor), cursor.flags, desktop.shape.Type,
+                        desktop.pointer.Visible, desktop.shapeBytes.size());
         };
         sample(L"before",8);
         ModeCursor mode;

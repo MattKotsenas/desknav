@@ -14,7 +14,7 @@ for stage in ("before","light","dark","restored"):
     shapes=sorted(Path(".").glob(f"{stage}-*.bgra"))
     result[stage]=(screen,unique(screen),unique(shapes))
     print(f"{stage}: {len(screen)} screenshots, {unique(screen)} distinct, "
-          f"{len(shapes)} samples with separate OS color cursor ({unique(shapes)} distinct)")
+          f"{len(shapes)} samples with separate OS cursor shape ({unique(shapes)} distinct)")
 
 files=[p for stage in result for p in result[stage][0]]
 if files:
