@@ -1,4 +1,4 @@
-name: Retrieve the startup yellow cursor recording
+name: Retrieve the startup yellow cursor screenshot
 on:
   push:
     branches: [feature/pointer-startup-verification]
@@ -12,34 +12,34 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: startup-yellow-cursor
-          run-id: 48494985957
+          name: startup-yellow-cursor-enabled
+          run-id: 48547367537
           github-token: ${{ github.token }}
           path: capture
-      - name: Encrypt and relay only the GIF
+      - name: Encrypt and relay only the PNG
         run: |
           cat > recipient.pem <<'PEM'
           -----BEGIN CERTIFICATE-----
-          MIIDIzCCAgugAwIBAgIUbTpHAmUegJyTKm3A2xNeXQ6DLRkwDQYJKoZIhvcNAQEL
-          BQAwITEfMB0GA1UEAwwWZGVza25hdi15ZWxsb3ctcHJldmlldzAeFw0yNjEyMTAw
-          NzI0MDFaFw0yNjEyMTIwNzI0MDFaMCExHzAdBgNVBAMMFmRlc2tuYXYteWVsbG93
-          LXByZXZpZXcwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCiFBW0hu04
-          1E7k/wu5HfKRt/y2iBXIsXm+ttHM3MnirPMjymvbU3WvD3+j/Lkrp9WgnTyjP+Lw
-          hdNTu0HV8BzcGuDCHwsfzxlnYU4xBCbk70G/XhHcvxxFwfREIdgmGbs5sNFZXNgB
-          qta/I9ndq2Rq/H1PR99hum8E0lwEj7XcOw+LAsvjpbLFTY71Rt7dgu78K0SPUlpm
-          RWUW2UCKsfoM1533nCtR7J8yo3Nv7Xy1PA8qsZKZ8xLjighH73153Qowgl5C5U0x
-          Ie3F2wmGZxG5z1KgYaafrUIJz1VJZVvuDvu1+nBZjbnP1F4Un+Af+etJwwbYTx0T
-          svdoAp/2IoFxAgMBAAGjUzBRMB0GA1UdDgQWBBRmmY6KpQbPsRO/GSy1VdOlbJjI
-          gTAfBgNVHSMEGDAWgBRmmY6KpQbPsRO/GSy1VdOlbJjIgTAPBgNVHRMBAf8EBTAD
-          AQH/MA0GCSqGSIb3DQEBCwUAA4IBAQBFsmkJH0uz9NP3/JWQe2LF46xFgOSJno/O
-          QkVK0Dvr3R/ATOzuwLP6B5zTAIEHxamxhHV6zE+ggaG2wtqm+N+aeS7YWlrjc2a+
-          llYNboHRLl84IKB4TYaN9WOnrBkGKnFANTPb3l/Vj9G2ydh74S4S3BFq/I86Z6og
-          mnSNjtcyya82++GosvKTcVn9+n/nN8p3uqO7H7b101rUv+Ny0GsTe0TDaH4+xn4w
-          OrxLS9Q97ud+pABNGNh7isVeXL3v4fjAABshj/+2vZYLNEwk+U18Ufz33akw0uwC
-          jgUAIjK2v4rxYartC4wF8MNqAFxkW7boheG3JMm+hZBvoHUarTn+
+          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
           -----END CERTIFICATE-----
           PEM
-          openssl cms -encrypt -binary -aes-256-cbc -in capture/native-capture.gif -outform DER -out recording.der recipient.pem
+          openssl cms -encrypt -binary -aes-256-cbc -in capture/before-and-after.png -outform DER -out recording.der recipient.pem
           python3 - <<'PYTHON'
           import base64
           from pathlib import Path

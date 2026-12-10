@@ -57,6 +57,10 @@ public sealed class DesktopPointerCursorTests
                     await Task.WhenAny(exited, Task.Delay(50, token)).WaitAsync(token);
                 if (File.Exists(request))
                 {
+                    if (Environment.GetEnvironmentVariable("DESKNAV_EXPECT_STATIC") is null)
+                        Assert.Throws<NotSupportedException>(() => WindowsPointerCursor.CaptureNormalArrow());
+                    else
+                        Assert.NotNull(WindowsPointerCursor.CaptureNormalArrow());
                     await host.StopAsync(token);
                     stopped = true;
                 }
