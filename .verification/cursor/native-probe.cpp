@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <fstream>
 #include <stdexcept>
 #include <vector>
 using Microsoft::WRL::ComPtr;
