@@ -92,6 +92,8 @@ internal sealed class KeyboardInput
 
     internal bool InWindowMode => _mode is not (Mode.Typing or Mode.Pointer or Mode.Hints);
 
+    internal bool InPointerMode => _mode == Mode.Pointer;
+
     internal PointerControl PointerHeld { get; private set; }
     private bool _sticky;
     private ForegroundWindow _entryWindow;

@@ -4,6 +4,25 @@ namespace Desknav.ControlPlane.Tests;
 
 public sealed class KeyboardInputTests
 {
+    [Theory]
+    [InlineData((int)KeyboardKey.Escape)]
+    [InlineData((int)KeyboardKey.CapsLock)]
+    [InlineData((int)KeyboardKey.F)] // Enter hints.
+    public void PointerCueTracksModeEvenWithoutHeldControls(int exit)
+    {
+        var keyboard = new KeyboardInput();
+
+        Assert.False(keyboard.InPointerMode);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.False(keyboard.InPointerMode);
+        Assert.True(Tap(keyboard, KeyboardKey.Space).Swallow);
+        Assert.True(keyboard.InPointerMode);
+        Assert.Equal(PointerControl.None, keyboard.PointerHeld);
+
+        Assert.True(Tap(keyboard, (KeyboardKey)exit).Swallow);
+        Assert.False(keyboard.InPointerMode);
+    }
+
     [Fact]
     public void FinishingOneShotRestoresTypingButStillSwallowsRepeatAndRelease()
     {

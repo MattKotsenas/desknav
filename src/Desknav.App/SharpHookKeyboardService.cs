@@ -24,6 +24,7 @@ internal sealed partial class SharpHookKeyboardService(
     KeyboardDesktop desktop,
     KeyboardHintPublication hints,
     WindowModeBorder border,
+    PointerModeCursor pointerCursor,
     IHostApplicationLifetime applicationLifetime,
     ILogger<SharpHookKeyboardService> log,
     TimeProvider time,
@@ -121,6 +122,7 @@ internal sealed partial class SharpHookKeyboardService(
                 ? (char)(args.Data.RawCode + ('a' - 'A'))
                 : default;
             var wasWindowMode = input.InWindowMode;
+            var wasPointerMode = input.InPointerMode;
             var wasActive = trace.Enabled && input.IsActive;
             var confirmedHints = hints.Read();
             var decision = input.Handle(key, down, readForeground, identity, label, confirmedHints);
@@ -165,6 +167,8 @@ internal sealed partial class SharpHookKeyboardService(
             {
                 if (wasWindowMode != input.InWindowMode)
                     border.Publish(input.InWindowMode);
+                if (wasPointerMode != input.InPointerMode)
+                    pointerCursor.Publish(input.InPointerMode);
                 if (decision.Command is KeyboardCommand.PointAtHint point)
                     selectedHint = point.RequestId;
                 else if (decision.Command is KeyboardCommand.OpenHints)

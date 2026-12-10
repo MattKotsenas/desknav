@@ -58,6 +58,15 @@ Sound shortcuts use WAV files you supply in `%LOCALAPPDATA%\Desknav\Sounds`.
 Tap Caps Lock, then Space. Pointer mode stays active until you press Caps Lock
 or Escape, or start a hint round.
 
+In pointer mode, Desknav adds a rainbow outline to the session's normal arrow.
+The outline is static if Windows animations are off. Restart Desknav after
+changing your cursor or animation settings. Desknav leaves unsupported arrows,
+app-owned cursors, and other roles such as the text I-beam alone.
+
+Desknav attempts to restore the arrow on mode exit and orderly shutdown.
+If the outline remains after a forced stop, reapply your cursor scheme in
+Windows Mouse Properties.
+
 | Keys | Action |
 | --- | --- |
 | Hold `h`, `j`, `k`, or `l` | Move left, down, up, or right |

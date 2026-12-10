@@ -44,6 +44,16 @@ uses a timer only while movement or scrolling is held and does not wait for
 Komorebi. Clicks, initial wheel notches, and confirmed hint points run in
 order on the same worker.
 
+A separate worker prepares the pointer-mode cue from the normal Windows arrow
+at startup. The hook publishes only mode changes to it. Windows displays and
+animates the replacement normal cursor; Desknav doesn't poll or draw frames
+in use. The worker attempts to restore only the arrow it replaced on mode exit
+(including hint entry) and on orderly shutdown. The normal-cursor role is
+session-wide. Desknav skips restoration if it sees a different arrow, but
+Windows cannot make that check and swap atomic with other cursor tools.
+Applications with their own cursors may not show the cue. A preparation
+failure leaves keyboard and pointer controls usable.
+
 For hints, the hook starts a round with a request ID. The navigation
 coordinator publishes an immutable map only after the overlay acknowledges it.
 The hook accepts labels only against a map with the active request ID, and
