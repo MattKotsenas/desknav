@@ -122,7 +122,7 @@ internal sealed partial class KomorebiEventReader(KomorebiClient client, ILogger
             if (!includeSeed && evt is not (WindowEvent or MoveToMonitor or TogglePause or AddSubscriberPipe))
                 return null;
 
-            var state = frame.State is { } snapshot ? KomorebiState.FromWire(snapshot) : null;
+            var state = frame.State is { } snapshot ? KomorebiState.FromSnapshot(snapshot) : null;
             return evt is WindowEvent || state is not null ? (evt, state) : null;
         }
         catch (JsonException ex)

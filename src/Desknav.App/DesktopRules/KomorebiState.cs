@@ -31,9 +31,9 @@ internal sealed class KomorebiState
     public IReadOnlyList<PhysicalRect?> MonitorBounds { get; }
 
     public static KomorebiState Parse(string json) =>
-        FromWire(JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.State));
+        FromSnapshot(JsonSerializer.Deserialize(json, KomorebiJsonContext.Default.State));
 
-    internal static KomorebiState FromWire(KomorebiJson.State? state)
+    internal static KomorebiState FromSnapshot(KomorebiJson.State? state)
     {
         if (state is null)
             throw new JsonException("Missing Komorebi state.");
