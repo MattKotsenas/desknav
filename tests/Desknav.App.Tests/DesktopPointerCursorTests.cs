@@ -35,7 +35,10 @@ public sealed class DesktopPointerCursorTests
         try
         {
             var cursor = host.Services.GetRequiredService<PointerModeCursor>();
-            Assert.True(await cursor.Prepared.WaitAsync(token), "Startup did not prepare an outline for the configured cursor.");
+            var timing = await cursor.Prepared.WaitAsync(token);
+            Assert.NotNull(timing);
+            await File.WriteAllTextAsync(Path.Combine(directory!, "timing.txt"), FormattableString.Invariant(
+                $"ANI startup preparation: capture {timing.CaptureMs:F2} ms, encode {timing.EncodeMs:F2} ms, write {timing.WriteMs:F2} ms, total {timing.TotalMs:F2} ms."), token);
             var keyboard = host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single();
             await keyboard.Ready.WaitAsync(token);
 

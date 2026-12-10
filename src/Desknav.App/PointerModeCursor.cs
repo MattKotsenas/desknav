@@ -9,7 +9,7 @@ namespace Desknav.App;
 
 // Verification-branch prototype. All capture, encoding and system cursor changes
 // happen on this worker, never on the keyboard hook.
-internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logger) : BackgroundService
+internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logger, TimeProvider clock) : BackgroundService
 {
     private const uint NormalArrow = 32512;
     private const uint ReloadSystemCursors = 0x57;
@@ -18,9 +18,11 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
         {
             SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest
         });
-    private readonly TaskCompletionSource<bool> _prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<PreparationTiming?> _prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal Task<bool> Prepared => _prepared.Task;
+    internal Task<PreparationTiming?> Prepared => _prepared.Task;
+
+    internal sealed record PreparationTiming(double CaptureMs, double EncodeMs, double WriteMs, double TotalMs);
 
     internal void Publish(bool active) => _mode.Writer.TryWrite(active);
 
@@ -30,13 +32,22 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
         var installed = false;
         try
         {
+            var started = clock.GetTimestamp();
             var bitmap = CaptureNormalArrow();
+            var captured = clock.GetTimestamp();
             var ani = AnimatedPointerOutline.Encode(bitmap);
+            var encoded = clock.GetTimestamp();
             path = Path.Combine(Path.GetTempPath(), $"desknav-pointer-{Guid.NewGuid():N}.ani");
             await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await output.WriteAsync(ani, stoppingToken).ConfigureAwait(false);
+            var written = clock.GetTimestamp();
+            var timing = new PreparationTiming(
+                clock.GetElapsedTime(started, captured).TotalMilliseconds,
+                clock.GetElapsedTime(captured, encoded).TotalMilliseconds,
+                clock.GetElapsedTime(encoded, written).TotalMilliseconds,
+                clock.GetElapsedTime(started, written).TotalMilliseconds);
             CursorPrepared(bitmap.Width, bitmap.Height, bitmap.HotspotX, bitmap.HotspotY);
-            _prepared.TrySetResult(true);
+            _prepared.TrySetResult(timing);
 
             await foreach (var active in _mode.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
@@ -66,7 +77,7 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
         }
         finally
         {
-            _prepared.TrySetResult(false);
+            _prepared.TrySetResult(null);
             if (installed)
             {
                 try { Restore(); }

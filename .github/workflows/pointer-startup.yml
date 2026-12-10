@@ -81,6 +81,9 @@ jobs:
           $status = $LASTEXITCODE
           $out | Write-Host
           $out | Where-Object { "$_" -match 'Generated pointer|cursor cue|Startup did not|Error Message|Failed|Could not|Exception' } | Select-Object -First 8 | ForEach-Object { Write-Host "::notice::$_" }
+          if (Test-Path "$capture/timing.txt") {
+            Write-Host ('::notice::' + (Get-Content "$capture/timing.txt" -Raw).Trim())
+          }
           if (Test-Path "$capture/probe.txt") {
             Write-Host ('::notice::' + ((Get-Content "$capture/probe.txt") -join ' | '))
           }
