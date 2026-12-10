@@ -3,4 +3,7 @@
     <TargetFramework>$(DefaultTargetFramework)</TargetFramework>
     <RunWorkingDirectory>$(MSBuildProjectDirectory)/..</RunWorkingDirectory>
   </PropertyGroup>
+  <ItemGroup Label="Transitive pins">
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+  </ItemGroup>
 </Project>
