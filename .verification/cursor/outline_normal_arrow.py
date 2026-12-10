@@ -69,7 +69,9 @@ def main(baseline, output):
             # DXGI returns premultiplied pixels, but the DIB loader premultiplies
             # straight channels. Invert that step before encoding the cursor.
             assert max(blue,green,red)<=alpha, "Baseline cursor pixels are not premultiplied."
-            straight = [min(255,(c*255+alpha//2)//alpha) for c in (blue,green,red)]
+            # The loader truncates the premultiplied channels. Use the first
+            # straight value that truncates back to the captured channel.
+            straight = [(c*255+alpha-1)//alpha for c in (blue,green,red)]
             pixels[y*nw+x] = bytes([*straight,alpha])
         frames.append(cursor(nw,nh,hx+dx,hy+dy,pixels))
 
