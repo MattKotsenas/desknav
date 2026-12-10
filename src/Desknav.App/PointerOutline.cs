@@ -3,7 +3,13 @@ using System.Text;
 
 namespace Desknav.App;
 
-internal sealed record PointerBitmap(int Width, int Height, int HotspotX, int HotspotY, byte[] Bgra);
+internal sealed record PointerBitmap(int Width, int Height, int HotspotX, int HotspotY, byte[] Bgra)
+{
+    internal bool SameImage(PointerBitmap other) =>
+        Width == other.Width && Height == other.Height &&
+        HotspotX == other.HotspotX && HotspotY == other.HotspotY &&
+        Bgra.AsSpan().SequenceEqual(other.Bgra);
+}
 
 internal static class PointerOutline
 {

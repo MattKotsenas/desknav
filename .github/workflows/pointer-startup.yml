@@ -76,18 +76,17 @@ jobs:
       - name: Start Desknav and verify pointer mode against the yellow cursor
         shell: pwsh
         run: |
-          if ('${{ matrix.animations }}' -eq 'disabled') {
-            Add-Type -Name Animation -Namespace Settings -MemberDefinition @'
+          Add-Type -Name Animation -Namespace Settings -MemberDefinition @'
               [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
               public static extern bool Set(uint action, uint param, System.IntPtr value, uint flags);
               [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
               public static extern bool Get(uint action, uint param, out int value, uint flags);
           '@
-            if (![Settings.Animation]::Set(0x1043, 0, [IntPtr]::Zero, 2)) { throw "Couldn't turn off Windows animations." }
-            $enabled = 1
-            if (![Settings.Animation]::Get(0x1042, 0, [ref] $enabled, 0) -or $enabled) { throw "Animations are still enabled." }
-            $env:DESKNAV_EXPECT_STATIC = '1'
-          }
+          $wantAnimation = [int] ('${{ matrix.animations }}' -eq 'enabled')
+          if (![Settings.Animation]::Set(0x1043, 0, [IntPtr] $wantAnimation, 2)) { throw "Couldn't set Windows animations." }
+          $enabled = -1
+          if (![Settings.Animation]::Get(0x1042, 0, [ref] $enabled, 0) -or $enabled -ne $wantAnimation) { throw "Animations do not match the scenario." }
+          if (!$wantAnimation) { $env:DESKNAV_EXPECT_STATIC = '1' }
           $unit = dotnet test --project tests/Desknav.App.Tests/Desknav.App.Tests.csproj --configuration Release --no-build --filter-class 'Desknav.App.Tests.PointerOutlineTests' --minimum-expected-tests 4 2>&1
           $status = $LASTEXITCODE
           $unit | Write-Host

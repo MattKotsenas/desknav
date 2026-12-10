@@ -20,7 +20,7 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         string? path = null;
-        var installed = false;
+        WindowsPointerCursor.Replacement? replacement = null;
         try
         {
             var bitmap = WindowsPointerCursor.CaptureNormalArrow();
@@ -36,14 +36,16 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
             await foreach (var active in _mode.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
                 stoppingToken.ThrowIfCancellationRequested();
-                if (active == installed)
-                    continue;
-
                 if (active)
-                    WindowsPointerCursor.Install(path);
-                else
-                    WindowsPointerCursor.Restore();
-                installed = active;
+                {
+                    replacement ??= WindowsPointerCursor.Install(path, bitmap);
+                }
+                else if (replacement is not null)
+                {
+                    var previous = replacement;
+                    replacement = null;
+                    previous.Restore();
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -55,10 +57,10 @@ internal sealed partial class PointerModeCursor(ILogger<PointerModeCursor> logge
         }
         finally
         {
-            if (installed)
+            if (replacement is not null)
             {
-                try { WindowsPointerCursor.Restore(); }
-                catch (Win32Exception error) { CursorUnavailable(error); }
+                try { replacement.Restore(); }
+                catch (Exception error) when (error is Win32Exception or NotSupportedException) { CursorUnavailable(error); }
             }
             if (path is not null)
             {

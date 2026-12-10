@@ -18,7 +18,7 @@ public sealed class PointerOutlineTests
         bitmap.Bgra[4 * (size + 1) + 2] = 255;
         bitmap.Bgra[4 * (size + 1) + 3] = 255;
         var encoded = PointerOutline.Encode(bitmap, animate);
-        var frames = ReadFrames(encoded, animate).ToArray();
+        var frames = ReadFrames(encoded, animate, expectedFrames).ToArray();
         Assert.Equal(expectedFrames, frames.Length);
 
         HashSet<(int X, int Y)>? expectedOutline = null;
@@ -79,7 +79,7 @@ public sealed class PointerOutlineTests
         Assert.Throws<NotSupportedException>(() => PointerOutline.Encode(filled, animate));
     }
 
-    private static IEnumerable<byte[]> ReadFrames(byte[] encoded, bool animate)
+    private static IEnumerable<byte[]> ReadFrames(byte[] encoded, bool animate, int expectedFrames)
     {
         if (!animate)
         {
@@ -92,7 +92,11 @@ public sealed class PointerOutlineTests
         Assert.Equal(encoded.Length - 8, reader.ReadInt32());
         Assert.Equal("ACONanih"u8.ToArray(), reader.ReadBytes(8));
         var headerSize = reader.ReadInt32();
-        reader.BaseStream.Position += headerSize;
+        var listStart = reader.BaseStream.Position + headerSize;
+        Assert.Equal(headerSize, reader.ReadInt32());
+        Assert.Equal(expectedFrames, reader.ReadInt32());
+        Assert.Equal(expectedFrames, reader.ReadInt32());
+        reader.BaseStream.Position = listStart;
         Assert.Equal("LIST"u8.ToArray(), reader.ReadBytes(4));
         var length = reader.ReadInt32();
         Assert.Equal(reader.BaseStream.Length - reader.BaseStream.Position, length);
