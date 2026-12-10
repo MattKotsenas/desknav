@@ -27,5 +27,16 @@ jobs:
               if ($options | Where-Object { $_.Current.Name -match 'pointer style|custom' }) { break }
             }
           } while ([DateTime]::UtcNow -lt $deadline)
-          $options | ForEach-Object { [string]::Join(' | ', @($_.Current.Name,$_.Current.AutomationId,$_.Current.ControlType.ProgrammaticName, (($_.GetSupportedPatterns() | ForEach-Object ProgrammaticName) -join ','))) } | ForEach-Object { Write-Host "::notice::$_" }
-          if (!$window -or !$options) { throw 'Did not find Windows pointer settings.' }
+          $custom = $options | Where-Object { $_.Current.Name -eq 'Custom' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem } | Select-Object -First 1
+          if (!$custom) { throw 'Did not find the built-in Custom pointer style.' }
+          $custom.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+          $deadline = [DateTime]::UtcNow.AddSeconds(10)
+          do {
+            Start-Sleep -Milliseconds 250
+            $children = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            $colors = $children | Where-Object { $_.Current.Name -match 'yellow|gold|red|green|color' }
+          } until (($colors | Where-Object { $_.Current.Name -match 'yellow|gold|red|green' }) -or [DateTime]::UtcNow -ge $deadline)
+          $summary = @($colors | ForEach-Object { [string]::Join(' | ', @($_.Current.Name,$_.Current.AutomationId,$_.Current.ControlType.ProgrammaticName, (($_.GetSupportedPatterns() | ForEach-Object ProgrammaticName) -join ','))) }) -join ' / '
+          Write-Host "::notice::$summary"
+          $prefs = Get-ItemProperty HKCU:\Software\Microsoft\Accessibility
+          Write-Host "::notice::CursorType=$($prefs.CursorType), CursorColor=$($prefs.CursorColor)"
