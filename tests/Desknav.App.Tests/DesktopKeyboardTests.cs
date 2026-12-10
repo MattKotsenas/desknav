@@ -525,7 +525,7 @@ public sealed partial class DesktopOverlayTests
         internal override DesktopApp ClassifyWindow(nint window)
         {
             EntryWindows.Writer.TryWrite(window);
-            return window == TerminalWindow ? DesktopApp.Terminal
+            return window == TerminalWindow ? DesktopApp.CodeFlow
                 : window == TeamsWindow ? DesktopApp.Teams
                 : DesktopApp.Other;
         }

@@ -42,17 +42,17 @@ public sealed class KeyboardInputTests
     }
 
     [Fact]
-    public void TerminalBindingUsesTheWindowCapturedAtEntry()
+    public void AppBindingUsesTheWindowCapturedAtEntry()
     {
-        var terminal = new ForegroundWindow(1, DesktopApp.Terminal);
+        var codeFlow = new ForegroundWindow(1, DesktopApp.CodeFlow);
         var destination = new ForegroundWindow(2, DesktopApp.Other);
         var keyboard = new KeyboardInput();
 
-        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, codeFlow).Swallow);
         var decision = Tap(keyboard, KeyboardKey.L, destination);
         Assert.True(decision.Swallow);
-        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle,
-            new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(KeyboardKey.L)), decision);
+        AssertShortcut(new KeyboardCommand.AppShortcut(codeFlow.Handle,
+            new(KeyboardKey.F8, ShortcutModifiers.Control)), decision);
         Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
     }
 
@@ -122,29 +122,6 @@ public sealed class KeyboardInputTests
             new KeyboardDecision(true, new KeyboardCommand.Komorebi(verb, argument, option)),
             Tap(keyboard, (KeyboardKey)key));
         Assert.False(Tap(keyboard, KeyboardKey.X).Swallow);
-    }
-
-    [Theory]
-    [InlineData(0x48)] // h: psmux pane left
-    [InlineData(0x31)] // 1: psmux select window
-    [InlineData(0xDC)] // backslash: psmux split
-    public void TerminalPrefixForwardsTheExistingKeyInOneShotAndStickyMode(int virtualKey)
-    {
-        var terminal = new ForegroundWindow(1, DesktopApp.Terminal);
-        var keyboard = new KeyboardInput();
-        var key = (KeyboardKey)virtualKey;
-
-        Assert.False(Tap(keyboard, key).Swallow);
-        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
-        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(key)), Tap(keyboard, key));
-        Assert.False(Tap(keyboard, key).Swallow);
-
-        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
-        Assert.True(Tap(keyboard, KeyboardKey.CapsLock, terminal).Swallow);
-        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(key)), Tap(keyboard, key));
-        AssertShortcut(new KeyboardCommand.AppShortcut(terminal.Handle, new(KeyboardKey.B, ShortcutModifiers.Control), new ShortcutChord(key)), Tap(keyboard, key));
-        Assert.True(Tap(keyboard, KeyboardKey.Escape).Swallow);
-        Assert.False(Tap(keyboard, key).Swallow);
     }
 
     [Theory]
