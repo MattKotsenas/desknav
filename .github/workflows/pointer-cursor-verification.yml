@@ -13,7 +13,13 @@ jobs:
       - name: Generate original cursor fixture
         working-directory: .verification/cursor
         run: |
-          python3 render.py
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libcairo2 libgif7 fonts-dejavu-core
+          if ! python3 render.py > renderer.log 2>&1; then
+            cat renderer.log
+            printf '::error::%s\n' "$(tail -1 renderer.log)"
+            exit 1
+          fi
           file familiar.ani
       - uses: actions/upload-artifact@v4
         with:
