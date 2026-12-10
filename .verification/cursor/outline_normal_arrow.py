@@ -31,11 +31,18 @@ def cursor(w, h, hx, hy, pixels):
 
 def main(baseline, output):
     w,h,hx,hy,original = source(baseline)
-    nw,nh = w+2*PAD,h+2*PAD
-    assert max(nw,nh)<256
-    occupied = {(x+PAD,y+PAD):pixel for y in range(h) for x in range(w)
-                if (pixel:=original[y*w+x])[3]}
-    assert occupied, "The cursor capture was empty."
+    body = {(x,y):pixel for y in range(h) for x in range(w)
+            if (pixel:=original[y*w+x])[3]}
+    assert body, "The cursor capture was empty."
+    # SetSystemCursor uses a 32 px role on this desktop even with a larger ANI.
+    # Reuse transparent room inside the native-size canvas instead of letting
+    # Windows scale the body. Keep the result anchored at the same screen point.
+    min_x,max_x = min(x for x,y in body),max(x for x,y in body)
+    min_y,max_y = min(y for x,y in body),max(y for x,y in body)
+    dx,dy = max(0,PAD-min_x),max(0,PAD-min_y)
+    nw,nh = w,h
+    assert max_x+dx+PAD<nw and max_y+dy+PAD<nh, "No room for the full outline at native size."
+    occupied = {(x+dx,y+dy):pixel for (x,y),pixel in body.items()}
     # Distance from the original silhouette, not from its bitmap rectangle.
     # Keep partially transparent source pixels too: never paint under them.
     border = {}
@@ -59,15 +66,15 @@ def main(baseline, output):
             pixels[y*nw+x] = bytes([round(blue*255),round(green*255),round(red*255),alpha])
         for (x,y),pixel in occupied.items():
             pixels[y*nw+x] = pixel
-        frames.append(cursor(nw,nh,hx+PAD,hy+PAD,pixels))
+        frames.append(cursor(nw,nh,hx+dx,hy+dy,pixels))
 
     assert len(set(frames)) == FRAMES
     header = struct.pack("<9I",36,FRAMES,FRAMES,0,0,0,0,JIFFIES,1)
     output.write_bytes(chunk(b"RIFF",b"ACON"+chunk(b"anih",header)+
                              chunk(b"LIST",b"fram"+b"".join(chunk(b"icon",f) for f in frames))))
     output.with_suffix(".cur").write_bytes(frames[0])
-    print(f"{w}×{h} baseline, hotspot ({hx},{hy}); {nw}×{nh} animated canvas, "
-          f"hotspot ({hx+PAD},{hy+PAD}), keeps {len(occupied)} nontransparent source pixels")
+    print(f"{w}x{h} baseline, hotspot ({hx},{hy}); {nw}x{nh} animated canvas, "
+          f"hotspot ({hx+dx},{hy+dy}), keeps {len(occupied)} nontransparent source pixels")
 
 if __name__ == "__main__":
     main(*map(Path,sys.argv[1:]))

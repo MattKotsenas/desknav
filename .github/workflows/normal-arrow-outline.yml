@@ -37,7 +37,10 @@ jobs:
         working-directory: .verification/cursor
         shell: pwsh
         run: |
-          function Report($lines) { $lines | ForEach-Object { Write-Host "::notice::$_" } }
+          function Report($lines) {
+            $message = ($lines | ForEach-Object { "$_" }) -join ' | '
+            Write-Host "::notice::$message"
+          }
           python -m pip install Pillow
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Path baseline, capture | Out-Null
