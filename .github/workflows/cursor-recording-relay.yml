@@ -44,7 +44,7 @@ jobs:
           import base64
           from pathlib import Path
           data = base64.b64encode(Path("recording.der").read_bytes()).decode()
-          chunks = [data[i:i+6000] for i in range(0, len(data), 6000)]
+          chunks = [data[i:i+3500] for i in range(0, len(data), 3500)]
           assert len(chunks) <= 45, "Encrypted clip exceeds one annotation page"
           rows = "\n".join(f"DN38 {i}/{len(chunks)} {chunk}" for i, chunk in enumerate(chunks))
           Path("relay.txt").write_text(rows + "\n")
