@@ -206,7 +206,19 @@ int wmain(int argc, wchar_t** argv) {
         check(hwnd!=nullptr,"CreateWindowExW failed");
         SetForegroundWindow(hwnd); UpdateWindow(hwnd); pump();
         check(GetForegroundWindow()==hwnd,"Fixture could not acquire foreground");
-        check(SetCursorPos(origin.x+targetX,origin.y+targetY)!=FALSE,"Could not place pointer");
+        check(SetCursorPos(origin.x+targetX-1,origin.y+targetY)!=FALSE,"Could not place pointer");
+        // SetCursorPos can position the pointer without waking a suppressed runner cursor.
+        const int left=GetSystemMetrics(SM_XVIRTUALSCREEN), top=GetSystemMetrics(SM_YVIRTUALSCREEN);
+        const int w=GetSystemMetrics(SM_CXVIRTUALSCREEN), h=GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        INPUT move{};
+        move.type=INPUT_MOUSE;
+        move.mi.dx=MulDiv(origin.x+targetX-left,65536,w)+1;
+        move.mi.dy=MulDiv(origin.y+targetY-top,65536,h)+1;
+        move.mi.dwFlags=MOUSEEVENTF_MOVE|MOUSEEVENTF_ABSOLUTE|MOUSEEVENTF_VIRTUALDESK;
+        check(SendInput(1,&move,sizeof(move))==1,"Could not send pointer input to wake the desktop cursor");
+        Sleep(120);
+        pump();
+        check(SetCursorPos(origin.x+targetX,origin.y+targetY)!=FALSE,"Could not align fixture pointer");
         auto sample=[&](const wchar_t* name,int count) {
             for (int i=0;i<count;i++) { pump(); desktop.capture(origin,name,i); Sleep(40); }
             CURSORINFO cursor{sizeof(CURSORINFO)};
