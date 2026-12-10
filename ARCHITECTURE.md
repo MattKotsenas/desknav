@@ -45,8 +45,9 @@ Komorebi. Clicks, initial wheel notches, and confirmed hint points run in
 order on the same worker.
 
 A separate worker prepares the pointer-mode cue from the normal Windows arrow
-at startup. The hook publishes only mode changes to it. Windows displays and
-animates the replacement normal cursor; Desknav doesn't poll or draw frames
+in memory at startup. No cursor files or scheme settings are written. The hook
+publishes only mode changes to the worker. Windows displays and animates the
+replacement normal cursor; Desknav doesn't poll or draw frames
 in use. The worker attempts to restore only the arrow it replaced on mode exit
 (including hint entry) and on orderly shutdown. The normal-cursor role is
 session-wide. Desknav skips restoration if it sees a different arrow, but

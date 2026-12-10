@@ -14,14 +14,16 @@ internal static partial class WindowsPointerCursor
 
     internal static PointerBitmap CaptureNormalArrow() => Capture(LoadNormalArrow(), requireStatic: true);
 
-    internal static Replacement? Install(string path, PointerBitmap original)
+    internal static unsafe Replacement? Install(byte[] resource, PointerBitmap original)
     {
         var normal = LoadNormalArrow();
         if (!Capture(normal, requireStatic: true).SameImage(original))
             return null; // The normal role changed since preparation.
 
-        var cursor = LoadCursorFromFile(path);
-        Check(cursor != 0, "Load the generated pointer cursor");
+        nint cursor;
+        fixed (byte* bits = resource)
+            cursor = CreateIconFromResourceEx(bits, (uint)resource.Length, 0, 0x00030000, 0, 0, 0);
+        Check(cursor != 0, "Load the generated pointer cursor from memory");
         nint previous = 0;
         try
         {
@@ -172,9 +174,9 @@ internal static partial class WindowsPointerCursor
 
     [LibraryImport("user32.dll", EntryPoint = "LoadCursorW", SetLastError = true)]
     private static partial nint LoadCursor(nint instance, nint name);
-    [LibraryImport("user32.dll", EntryPoint = "LoadCursorFromFileW", StringMarshalling = StringMarshalling.Utf16,
-        SetLastError = true)]
-    private static partial nint LoadCursorFromFile(string path);
+    [LibraryImport("user32.dll", SetLastError = true)]
+    private static unsafe partial nint CreateIconFromResourceEx(byte* bits, uint size, int icon, uint version,
+        int width, int height, uint flags);
     [LibraryImport("user32.dll", SetLastError = true)]
     private static partial int GetIconInfo(nint cursor, out IconInfo info);
     [LibraryImport("user32.dll", SetLastError = true)]
