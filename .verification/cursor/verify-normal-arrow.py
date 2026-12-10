@@ -1,6 +1,7 @@
 """Compare OS-provided pointer frames and composited capture at aligned hotspots."""
 from pathlib import Path
 import sys
+import os
 from outline_normal_arrow import source
 
 def occupied(path):
@@ -34,7 +35,8 @@ for label in ("light","dark"):
     unique=len({f.read_bytes() for f in files})
     print(f"{label}: {len(files)} samples, {unique} different frames, {extras} new border pixels; "
           f"{first}–{last} baseline body pixels changed.")
-    assert unique==24, f"{label}: did not capture all 24 outline phases"
+    expected = 1 if os.environ.get("DESKNAV_EXPECT_STATIC") else 24
+    assert unique==expected, f"{label}: expected {expected} distinct outline phases"
     assert extras>0, f"{label}: no added outline"
     if first_examples: print(f"Changed pixels (position, baseline BGRA, animation BGRA): {first_examples}")
     assert last==0, f"{label}: body pixels are not pixel-identical (up to {last} changes)"

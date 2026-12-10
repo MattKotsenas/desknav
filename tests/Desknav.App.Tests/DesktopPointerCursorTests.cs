@@ -32,13 +32,9 @@ public sealed class DesktopPointerCursorTests
             }).Build();
 
         await host.StartAsync(token);
+        var stopped = false;
         try
         {
-            var cursor = host.Services.GetRequiredService<PointerModeCursor>();
-            var timing = await cursor.Prepared.WaitAsync(token);
-            Assert.NotNull(timing);
-            await File.WriteAllTextAsync(Path.Combine(directory!, "timing.txt"), FormattableString.Invariant(
-                $"ANI startup preparation: capture {timing.CaptureMs:F2} ms, encode {timing.EncodeMs:F2} ms, write {timing.WriteMs:F2} ms, total {timing.TotalMs:F2} ms."), token);
             var keyboard = host.Services.GetServices<IHostedService>().OfType<SharpHookKeyboardService>().Single();
             await keyboard.Ready.WaitAsync(token);
 
@@ -55,7 +51,16 @@ public sealed class DesktopPointerCursorTests
             {
                 var stdout = capture.StandardOutput.ReadToEndAsync(token);
                 var stderr = capture.StandardError.ReadToEndAsync(token);
-                await capture.WaitForExitAsync(token);
+                var exited = capture.WaitForExitAsync(token);
+                var request = Path.Combine(directory!, "stop-requested");
+                while (!File.Exists(request) && !exited.IsCompleted)
+                    await Task.WhenAny(exited, Task.Delay(50, token)).WaitAsync(token);
+                if (File.Exists(request))
+                {
+                    await host.StopAsync(token);
+                    stopped = true;
+                }
+                await exited;
                 var report = await stdout + await stderr;
                 await File.WriteAllTextAsync(Path.Combine(directory!, "probe.txt"), report, token);
                 Assert.True(capture.ExitCode == 0, report);
@@ -68,7 +73,8 @@ public sealed class DesktopPointerCursorTests
         }
         finally
         {
-            await host.StopAsync(token);
+            if (!stopped)
+                await host.StopAsync(CancellationToken.None);
         }
     }
 

@@ -287,6 +287,20 @@ int wmain(int argc, wchar_t** argv) {
         if (desknav) {
             tap(VK_ESCAPE);
             waitForCursorChange(normalShape,true);
+            std::puts("Escape restored the configured cursor.");
+            tap(VK_CAPITAL);
+            tap(VK_SPACE);
+            waitForCursorChange(normalShape,false);
+            tap('F');
+            waitForCursorChange(normalShape,true);
+            std::puts("Hint entry restored the configured cursor.");
+            tap(VK_ESCAPE);
+            tap(VK_CAPITAL);
+            tap(VK_SPACE);
+            waitForCursorChange(normalShape,false);
+            std::ofstream("stop-requested").put('1');
+            waitForCursorChange(normalShape,true);
+            std::puts("Orderly shutdown restored the configured cursor.");
         } else {
             mode.leave();
         }

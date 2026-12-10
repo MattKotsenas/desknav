@@ -5,13 +5,13 @@ namespace Desknav.App;
 
 internal sealed record PointerBitmap(int Width, int Height, int HotspotX, int HotspotY, byte[] Bgra);
 
-internal static class AnimatedPointerOutline
+internal static class PointerOutline
 {
     private const int Frames = 24;
     private const int Border = 3;
     private const int Jiffies = 4;
 
-    internal static byte[] Encode(PointerBitmap bitmap)
+    internal static byte[] Encode(PointerBitmap bitmap, bool animate)
     {
         var width = bitmap.Width;
         var height = bitmap.Height;
@@ -22,7 +22,11 @@ internal static class AnimatedPointerOutline
             var offset = (y * width + x) * 4;
             var a = bitmap.Bgra[offset + 3];
             if (a == 0)
+            {
+                if (bitmap.Bgra[offset] != 0 || bitmap.Bgra[offset + 1] != 0 || bitmap.Bgra[offset + 2] != 0)
+                    throw new NotSupportedException("The normal cursor contains pixels without alpha.");
                 continue;
+            }
 
             uint color = 0;
             for (var c = 0; c < 3; c++)
@@ -30,6 +34,7 @@ internal static class AnimatedPointerOutline
                 var premultiplied = bitmap.Bgra[offset + c];
                 if (premultiplied > a)
                     throw new NotSupportedException("The normal cursor does not contain supported premultiplied pixels.");
+                // Windows truncates when premultiplying the CUR channels.
                 color |= (uint)((premultiplied * 255 + a - 1) / a) << (c * 8);
             }
             body.Add((x, y, color | ((uint)a << 24)));
@@ -77,6 +82,13 @@ internal static class AnimatedPointerOutline
 
         using var buffer = new MemoryStream();
         using var writer = new BinaryWriter(buffer, Encoding.ASCII, leaveOpen: true);
+        if (!animate)
+        {
+            PaintOutline(0);
+            WriteFrame(writer, image, bitmap, dx, dy);
+            return buffer.ToArray();
+        }
+
         Chunk("RIFF", () =>
         {
             Tag("ACON");
@@ -90,13 +102,18 @@ internal static class AnimatedPointerOutline
                 Tag("fram");
                 for (var phase = 0; phase < Frames; phase++)
                 {
-                    foreach (var (index, hue, alpha) in outline)
-                        image[index] = Rainbow(hue - (double)phase / Frames) | ((uint)alpha << 24);
+                    PaintOutline(phase);
                     Chunk("icon", () => WriteFrame(writer, image, bitmap, dx, dy));
                 }
             });
         });
         return buffer.ToArray();
+
+        void PaintOutline(int phase)
+        {
+            foreach (var (index, hue, alpha) in outline)
+                image[index] = Rainbow(hue - (double)phase / Frames) | ((uint)alpha << 24);
+        }
 
         void Tag(string name) => writer.Write(Encoding.ASCII.GetBytes(name));
         void Chunk(string name, Action payload)

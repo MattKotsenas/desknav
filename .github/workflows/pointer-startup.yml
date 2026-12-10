@@ -72,6 +72,25 @@ jobs:
       - name: Start Desknav and verify pointer mode against the yellow cursor
         shell: pwsh
         run: |
+          if ('${{ matrix.animations }}' -eq 'disabled') {
+            Add-Type -Name Animation -Namespace Settings -MemberDefinition @'
+              [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
+              public static extern bool Set(uint action, uint param, System.IntPtr value, uint flags);
+              [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
+              public static extern bool Get(uint action, uint param, out int value, uint flags);
+          '@
+            if (![Settings.Animation]::Set(0x1043, 0, [IntPtr]::Zero, 2)) { throw "Couldn't turn off Windows animations." }
+            $enabled = 1
+            if (![Settings.Animation]::Get(0x1042, 0, [ref] $enabled, 0) -or $enabled) { throw "Animations are still enabled." }
+            $env:DESKNAV_EXPECT_STATIC = '1'
+          }
+          $unit = dotnet test --project tests/Desknav.App.Tests/Desknav.App.Tests.csproj --configuration Release --no-build --filter-class 'Desknav.App.Tests.PointerOutlineTests' --minimum-expected-tests 4 2>&1
+          $status = $LASTEXITCODE
+          $unit | Write-Host
+          if ($status) {
+            Write-Host ('::error::' + ($unit -join ' | '))
+            exit $status
+          }
           python -m pip install Pillow
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:DESKNAV_POINTER_PROBE = (Resolve-Path .verification/cursor/native-probe.exe).Path
@@ -81,9 +100,6 @@ jobs:
           $status = $LASTEXITCODE
           $out | Write-Host
           $out | Where-Object { "$_" -match 'Generated pointer|cursor cue|Startup did not|Error Message|Failed|Could not|Exception' } | Select-Object -First 8 | ForEach-Object { Write-Host "::notice::$_" }
-          if (Test-Path "$capture/timing.txt") {
-            Write-Host ('::notice::' + (Get-Content "$capture/timing.txt" -Raw).Trim())
-          }
           if (Test-Path "$capture/probe.txt") {
             Write-Host ('::notice::' + ((Get-Content "$capture/probe.txt") -join ' | '))
           }
@@ -102,8 +118,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: startup-yellow-cursor
+          name: startup-yellow-cursor-${{ matrix.animations }}
           path: |
             .verification/cursor/startup-capture/native-capture.gif
+            .verification/cursor/startup-capture/before-and-after.png
             .verification/cursor/startup-capture/probe.txt
           retention-days: 2
