@@ -57,6 +57,7 @@ public sealed class DesktopPointerCursorTests
                     await Task.WhenAny(exited, Task.Delay(50, token)).WaitAsync(token);
                 if (File.Exists(request))
                 {
+                    Assert.Empty(Directory.EnumerateFiles(Path.GetTempPath(), "desknav-pointer-*"));
                     if (Environment.GetEnvironmentVariable("DESKNAV_EXPECT_STATIC") is null)
                         Assert.Throws<NotSupportedException>(() => WindowsPointerCursor.CaptureNormalArrow());
                     else
