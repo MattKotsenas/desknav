@@ -40,7 +40,7 @@ internal enum KeyboardKey
     Apostrophe = 0xDE,
 }
 
-internal enum DesktopApp { Other, Terminal, Edge, Teams, CodeFlow }
+internal enum DesktopApp { Other, Edge, Teams, CodeFlow }
 internal enum DesktopSound { Hiyo, Horns }
 
 [Flags]

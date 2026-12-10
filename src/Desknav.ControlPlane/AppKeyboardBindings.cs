@@ -16,8 +16,6 @@ internal static class AppKeyboardBindings
             return new KeyboardCommand.LeaveTeamsCall();
 
         var handle = window.Handle;
-        if (window.App == DesktopApp.Terminal && IsTerminalPrefixKey(key))
-            return new KeyboardCommand.AppShortcut(handle, new(KeyboardKey.B, Control), new ShortcutChord(key));
         if (window.App == DesktopApp.CodeFlow && key == KeyboardKey.R)
             return new KeyboardCommand.AppShortcut(handle, new(KeyboardKey.T, AltShift), new ShortcutChord(KeyboardKey.Space), new ShortcutChord(KeyboardKey.D, AltShift));
 
@@ -52,12 +50,4 @@ internal static class AppKeyboardBindings
         return chord is { } single ? new KeyboardCommand.AppShortcut(handle, single) : null;
     }
 
-    private static bool IsTerminalPrefixKey(KeyboardKey key) => key is
-        >= KeyboardKey.Zero and <= KeyboardKey.Nine
-        or KeyboardKey.B or KeyboardKey.C or KeyboardKey.G or KeyboardKey.H or KeyboardKey.I
-        or KeyboardKey.J or KeyboardKey.K or KeyboardKey.L or KeyboardKey.M or KeyboardKey.N
-        or KeyboardKey.O or KeyboardKey.P or KeyboardKey.Q or KeyboardKey.R or KeyboardKey.T
-        or KeyboardKey.U or KeyboardKey.V or KeyboardKey.X or KeyboardKey.Y or KeyboardKey.Z
-        or KeyboardKey.Semicolon or KeyboardKey.Comma or KeyboardKey.Minus or KeyboardKey.Period
-        or KeyboardKey.OpenBracket or KeyboardKey.Backslash or KeyboardKey.CloseBracket or KeyboardKey.Apostrophe;
 }

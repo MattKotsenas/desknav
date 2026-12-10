@@ -87,14 +87,6 @@ Caps Lock determines which shortcuts are available. Desknav sends keystrokes
 only if that same window is still foreground. Release held modifiers before
 using a shortcut that sends its own modifiers.
 
-### Windows Terminal
-
-Desknav sends Ctrl+B, then the key you press, for these psmux bindings:
-
-- `0` through `9`
-- `b c g h i j k l m n o p q r t u v x y z`
-- `; , - . [ \ ] '`
-
 ### Microsoft Edge
 
 | Key | Action |
