@@ -10,7 +10,7 @@ processors:
     trace_conditions:
       - resource.attributes["service.name"] != "desknav"
       - scope.name != "Desknav"
-      - 'not IsMatch(span.name, "^desknav[.](activation|actor[.]failure|hints[.](round|discover|discovery[.]timeout|overlay[.](prepare|apply)|point)|keyboard[.]command|komorebi[.]command)$")'
+      - 'not IsMatch(span.name, "^desknav[.](activation|actor[.]failure|hints[.](round|discover|discovery[.]timeout|overlay[.](prepare|apply)|point)|keyboard[.]command|komorebi[.]command|rex[.](route|command|client_lookup|action))$")'
       # The current Desknav spans have no links. Drop linked spans and discard all events.
       - Len(span.links) > 0
       - "spanevent.name != nil"

@@ -43,6 +43,7 @@ internal partial class KeyboardDesktop
 
         return Path.GetFileName(new string(image[..(int)size])).ToLowerInvariant() switch
         {
+            "rex.exe" => DesktopApp.Rex,
             "msedge.exe" => DesktopApp.Edge,
             "ms-teams.exe" => DesktopApp.Teams,
             "codeflow.exe" => DesktopApp.CodeFlow,
