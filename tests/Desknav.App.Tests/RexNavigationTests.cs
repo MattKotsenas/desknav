@@ -1,4 +1,8 @@
+using System.Diagnostics;
+
 using Akka.Actor;
+
+using Microsoft.Extensions.Time.Testing;
 
 using Desknav.App.DesktopRules;
 using Desknav.ControlPlane;
@@ -154,6 +158,57 @@ public sealed class RexNavigationTests
         {
             await system.Terminate();
         }
+    }
+
+    [Fact]
+    public async Task TransportCancellationUnblocksAHungChildProcess()
+    {
+        var time = new FakeTimeProvider();
+        using var transport = new RexProcessTransport(time, () => new ProcessStartInfo("cmd.exe", "/c set /p line= && echo OK ready&& findstr ^")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        });
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal("ready", await transport.SendAsync("ping", token));
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3), time);
+        var pending = transport.SendAsync("hang", deadline.Token);
+        time.Advance(TimeSpan.FromSeconds(3));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            pending.WaitAsync(TimeSpan.FromSeconds(3), token));
+    }
+
+    [Fact]
+    public async Task TransportRecyclesIdleChildProcessBeforeSending()
+    {
+        var time = new FakeTimeProvider();
+        var starts = 0;
+        using var transport = new RexProcessTransport(time, () =>
+        {
+            var id = ++starts;
+            return new ProcessStartInfo("cmd.exe", $"/c for /l %i in (1,1,5) do @set /p line= && @echo OK {id}")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+        });
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Equal("1", await transport.SendAsync("list", token));
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal("1", await transport.SendAsync("list", token));
+
+        time.Advance(RexProcessTransport.MaxIdle + TimeSpan.FromSeconds(1));
+        Assert.Equal("2", await transport.SendAsync("list", token));
+        Assert.Equal(2, starts);
     }
 
     private sealed class FakeTransport(Func<string, string> handle) : IRexTransport

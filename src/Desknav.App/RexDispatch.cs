@@ -102,6 +102,23 @@ internal sealed class RexDispatch(IWindowSweepSurface desktop, IRexTransport tra
 
 internal sealed class RexProcessTransport : IRexTransport
 {
+    internal static readonly TimeSpan MaxIdle = TimeSpan.FromMinutes(4);
+
+    private readonly TimeProvider _time;
+    private readonly Func<ProcessStartInfo> _createStartInfo;
+    private readonly Lock _gate = new();
+    private DateTimeOffset _lastActivity;
+
+    public RexProcessTransport(TimeProvider time) : this(time, CreateDefaultStartInfo)
+    {
+    }
+
+    internal RexProcessTransport(TimeProvider time, Func<ProcessStartInfo> createStartInfo)
+    {
+        _time = time;
+        _createStartInfo = createStartInfo;
+    }
+
     private const string LoopScript = """
         while true do
           local line = io.read("*l")
@@ -130,12 +147,16 @@ internal sealed class RexProcessTransport : IRexTransport
     public async Task<string> SendAsync(string request, CancellationToken stopping)
     {
         stopping.ThrowIfCancellationRequested();
+        RecycleIfIdle();
         var process = EnsureStarted();
+        // Anonymous pipe reads on Windows ignore CancellationToken until the pipe closes.
+        using var cancel = stopping.Register(() => TearDown(forceKill: true));
         try
         {
             await process.StandardInput.WriteLineAsync(request.AsMemory(), stopping);
             await process.StandardInput.FlushAsync(stopping);
             var line = await process.StandardOutput.ReadLineAsync(stopping);
+            stopping.ThrowIfCancellationRequested();
             if (line is null)
             {
                 var detail = Volatile.Read(ref _lastError);
@@ -146,9 +167,15 @@ internal sealed class RexProcessTransport : IRexTransport
             }
 
             if (line.StartsWith("OK ", StringComparison.Ordinal))
+            {
+                RecordActivity();
                 return line[3..];
+            }
             if (line == "OK")
+            {
+                RecordActivity();
                 return "";
+            }
 
             Reset();
             var error = line.StartsWith("ERR ", StringComparison.Ordinal)
@@ -156,10 +183,10 @@ internal sealed class RexProcessTransport : IRexTransport
                 : $"Unexpected rex.com response: {line}";
             throw new RexDispatch.RexCommandException(error);
         }
-        catch (OperationCanceledException)
+        catch (Exception) when (stopping.IsCancellationRequested)
         {
-            Reset();
-            throw;
+            TearDown(forceKill: true);
+            throw new OperationCanceledException(stopping);
         }
         catch (IOException)
         {
@@ -168,11 +195,36 @@ internal sealed class RexProcessTransport : IRexTransport
         }
     }
 
-    public void Reset()
+    public void Reset() => TearDown(forceKill: false);
+
+    public void Dispose() => TearDown(forceKill: false);
+
+    private void RecycleIfIdle()
     {
-        var process = _process;
-        _process = null;
-        Volatile.Write(ref _lastError, null);
+        bool stale;
+        lock (_gate)
+            stale = _process is not null && _lastActivity != default && _time.GetUtcNow() - _lastActivity > MaxIdle;
+        if (stale)
+            TearDown(forceKill: false);
+    }
+
+    private void RecordActivity()
+    {
+        lock (_gate)
+            _lastActivity = _time.GetUtcNow();
+    }
+
+    private void TearDown(bool forceKill)
+    {
+        Process? process;
+        lock (_gate)
+        {
+            process = _process;
+            _process = null;
+            _lastActivity = default;
+            Volatile.Write(ref _lastError, null);
+        }
+
         if (process is null)
             return;
 
@@ -180,11 +232,19 @@ internal sealed class RexProcessTransport : IRexTransport
         {
             if (!process.HasExited)
             {
-                process.StandardInput.Close();
-                if (!process.WaitForExit(200))
+                if (forceKill)
                 {
                     process.Kill();
                     process.WaitForExit(200);
+                }
+                else
+                {
+                    process.StandardInput.Close();
+                    if (!process.WaitForExit(200))
+                    {
+                        process.Kill();
+                        process.WaitForExit(200);
+                    }
                 }
             }
         }
@@ -194,14 +254,34 @@ internal sealed class RexProcessTransport : IRexTransport
         }
     }
 
-    public void Dispose() => Reset();
-
     private Process EnsureStarted()
     {
-        if (_process is { HasExited: false })
-            return _process;
+        lock (_gate)
+        {
+            if (_process is { HasExited: false })
+                return _process;
+        }
 
         Reset();
+        var process = Process.Start(_createStartInfo())
+            ?? throw new InvalidOperationException("Could not start rex.com.");
+        process.ErrorDataReceived += (_, args) =>
+        {
+            if (!string.IsNullOrWhiteSpace(args.Data))
+                Volatile.Write(ref _lastError, args.Data);
+        };
+        process.BeginErrorReadLine();
+        lock (_gate)
+        {
+            _process = process;
+            _lastActivity = _time.GetUtcNow();
+        }
+
+        return process;
+    }
+
+    private static ProcessStartInfo CreateDefaultStartInfo()
+    {
         var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Superlogical", "Rex", "rex.com");
         var start = new ProcessStartInfo(executable)
@@ -218,15 +298,6 @@ internal sealed class RexProcessTransport : IRexTransport
         start.ArgumentList.Add("do");
         start.ArgumentList.Add("-e");
         start.ArgumentList.Add(LoopScript);
-
-        var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start rex.com.");
-        process.ErrorDataReceived += (_, args) =>
-        {
-            if (!string.IsNullOrWhiteSpace(args.Data))
-                Volatile.Write(ref _lastError, args.Data);
-        };
-        process.BeginErrorReadLine();
-        _process = process;
-        return process;
+        return start;
     }
 }
