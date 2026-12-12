@@ -51,6 +51,18 @@ internal partial class KeyboardDesktop
         };
     }
 
+    // Under Windows Enhanced Pointer Precision, a 1-mickey relative move can scale
+    // below 1 physical pixel and drop into the sub-pixel accumulator.
+    private const int WakeNudge = 5;
+    private int _wakeDirection = 1;
+
+    internal virtual void WakePointer()
+    {
+        var direction = GetCursorPos(out var position) && position.X < WakeNudge ? 1 : _wakeDirection;
+        _wakeDirection = -direction;
+        SendMouse([Mouse(0x0001, x: direction * WakeNudge)], "wake the pointer");
+    }
+
     internal static void RequestForeground(nint window) => _ = SetForegroundWindow(window);
 
     internal virtual nint ForegroundHandle() => GetForegroundWindow();
@@ -138,6 +150,16 @@ internal partial class KeyboardDesktop
         if (!SetCursorPos(point.X, point.Y))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not move the pointer to the selected hint.");
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out NativePoint point);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
