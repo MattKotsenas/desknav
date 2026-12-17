@@ -93,7 +93,7 @@ internal sealed class KeyboardInput
 
     internal bool InWindowMode => _mode is not (Mode.Typing or Mode.Pointer or Mode.Hints);
 
-    internal bool InPointerMode => _mode == Mode.Pointer;
+    internal bool InPointerMode => _mode is Mode.Pointer or Mode.Hints;
 
     internal PointerControl PointerHeld { get; private set; }
     private bool _sticky;
@@ -370,7 +370,10 @@ internal sealed class KeyboardInput
 
             var bounds = target.Target.Bounds;
             var point = new PhysicalPoint(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
-            return Finish(new KeyboardCommand.PointAtHint(confirmedHints.RequestId, point));
+            _mode = Mode.Pointer;
+            _hintRound = default;
+            _hintPrefix = string.Empty;
+            return new KeyboardDecision(true, new KeyboardCommand.PointAtHint(confirmedHints.RequestId, point));
         }
 
         return new KeyboardDecision(true);

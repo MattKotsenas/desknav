@@ -399,7 +399,7 @@ public sealed partial class DesktopOverlayTests
                         "Selection did not move the pointer to the target and hide the overlay.",
                         token);
                     Assert.Equal(window, GetForegroundWindow());
-                    Tap(window, KeyCode.VcX);
+                    Tap(window, KeyCode.VcEscape, KeyCode.VcX);
                     // The fixture also reports mouse buttons, so a click or leaked
                     // shortcut event would arrive before this typing sentinel.
                     Assert.Equal("down:X", await fixture.StandardOutput.ReadLineAsync(token));

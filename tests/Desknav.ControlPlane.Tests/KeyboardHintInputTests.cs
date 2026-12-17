@@ -23,6 +23,9 @@ public sealed class KeyboardHintInputTests
         var accepted = Tap(KeyboardKey.Other, 'a', secondMap);
         Assert.True(accepted.Swallow);
         Assert.Equal(new KeyboardCommand.PointAtHint(second.RequestId, new PhysicalPoint(310, 410)), accepted.Command);
+        Assert.True(keyboard.InPointerMode);
+        Assert.True(Tap(KeyboardKey.Escape).Swallow);
+        Assert.False(keyboard.InPointerMode);
         Assert.False(Tap(KeyboardKey.Other, 'a', secondMap).Swallow);
 
         KeyboardCommand.OpenHints Open()

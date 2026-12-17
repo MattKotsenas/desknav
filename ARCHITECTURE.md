@@ -58,7 +58,7 @@ failure leaves keyboard and pointer controls usable.
 For hints, the hook starts a round with a request ID. The navigation
 coordinator publishes an immutable map only after the overlay acknowledges it.
 The hook accepts labels only against a map with the active request ID, and
-returns to typing when it accepts a point command. The pointer worker
+leaves hint mode when it accepts a point command. The pointer worker
 requests dismissal of that round after the move attempt. Escape dismisses
 the overlay independently; it does not cancel an already accepted move.
 Neither path clicks.
@@ -257,7 +257,7 @@ converts the target origin into local WPF coordinates using the DPI of that
 monitor's overlay window. After the overlay owner confirms that every monitor
 surface for that revision is rendered, the coordinator publishes the confirmed
 map to the keyboard hook. The hook accepts a complete label only if that map
-matches its active round. It then returns to typing and sends the point to
+matches its active round. It then leaves hint mode and sends the point to
 the pointer worker. The worker attempts the move before closing the matching
 round and does not click.
 

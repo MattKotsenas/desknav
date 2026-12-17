@@ -7,7 +7,6 @@ public sealed class KeyboardInputTests
     [Theory]
     [InlineData((int)KeyboardKey.Escape)]
     [InlineData((int)KeyboardKey.CapsLock)]
-    [InlineData((int)KeyboardKey.F)] // Enter hints.
     public void PointerCueTracksModeEvenWithoutHeldControls(int exit)
     {
         var keyboard = new KeyboardInput();
@@ -22,6 +21,35 @@ public sealed class KeyboardInputTests
         Assert.True(Tap(keyboard, (KeyboardKey)exit).Swallow);
         Assert.False(keyboard.InPointerMode);
     }
+
+    [Fact]
+    public void PointerCueStaysActiveThroughHintModeAndHintSelection()
+    {
+        var keyboard = new KeyboardInput();
+        Assert.True(Tap(keyboard, KeyboardKey.CapsLock).Swallow);
+        Assert.True(Tap(keyboard, KeyboardKey.Space).Swallow);
+        Assert.True(keyboard.InPointerMode);
+
+        var open = Assert.IsType<KeyboardCommand.OpenHints>(Tap(keyboard, KeyboardKey.F).Command);
+        Assert.True(keyboard.InPointerMode);
+
+        var map = new TargetMap(open.RequestId,
+        [
+            new LabeledTarget(TargetLabel.From("a"), new DesktopTarget(TargetId.New(), new PhysicalRect(10, 20, 40, 20))),
+        ]);
+        var selected = keyboard.Handle(KeyboardKey.A, down: true, label: 'a', confirmedHints: map);
+        Assert.IsType<KeyboardCommand.PointAtHint>(selected.Command);
+        Assert.True(keyboard.Handle(KeyboardKey.A, down: false).Swallow);
+        Assert.True(keyboard.InPointerMode);
+
+        Assert.True(keyboard.Handle(KeyboardKey.H, down: true).Swallow);
+        Assert.Equal(PointerControl.Left, keyboard.PointerHeld);
+        Assert.True(keyboard.Handle(KeyboardKey.H, down: false).Swallow);
+
+        Assert.True(Tap(keyboard, KeyboardKey.Escape).Swallow);
+        Assert.False(keyboard.InPointerMode);
+    }
+
 
     [Fact]
     public void FinishingOneShotRestoresTypingButStillSwallowsRepeatAndRelease()

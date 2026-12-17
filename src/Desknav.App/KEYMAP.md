@@ -77,8 +77,8 @@ Windows Mouse Properties.
 | `f` | Show hints for selectable targets |
 
 In a hint round, type the label shown on the target. Desknav moves the pointer
-there, closes the hints, and returns to typing without clicking. Press Escape
-to close hints without moving the pointer.
+there, closes the hints, and stays in pointer mode without clicking. Press
+Escape to close hints and return to typing without moving the pointer.
 
 ## App shortcuts
 
