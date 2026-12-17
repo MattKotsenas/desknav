@@ -41,9 +41,22 @@ internal partial class KeyboardDesktop
                 return DesktopApp.Other;
         }
 
-        return Path.GetFileName(new string(image[..(int)size])).ToLowerInvariant() switch
+        return ClassifyImageName(Path.GetFileName(new string(image[..(int)size])));
+    }
+
+    internal static DesktopApp ClassifyImageName(string imageName)
+    {
+        var lower = imageName.ToLowerInvariant();
+        // Rex's Windows auto-updater renames the running executable in place to *.old-<timestamp>.
+        if (lower is "rex.exe" or "rexapp.exe" ||
+            lower.StartsWith("rex.exe.old-", StringComparison.Ordinal) ||
+            lower.StartsWith("rexapp.exe.old-", StringComparison.Ordinal))
         {
-            "rex.exe" => DesktopApp.Rex,
+            return DesktopApp.Rex;
+        }
+
+        return lower switch
+        {
             "msedge.exe" => DesktopApp.Edge,
             "ms-teams.exe" => DesktopApp.Teams,
             "codeflow.exe" => DesktopApp.CodeFlow,

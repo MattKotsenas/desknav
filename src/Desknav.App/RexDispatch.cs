@@ -162,8 +162,8 @@ internal sealed class RexProcessTransport : IRexTransport
                 var detail = Volatile.Read(ref _lastError);
                 Reset();
                 throw new RexDispatch.RexCommandException(string.IsNullOrWhiteSpace(detail)
-                    ? "rex.com closed its output stream."
-                    : $"rex.com exited: {detail}");
+                    ? "Rex CLI closed its output stream."
+                    : $"Rex CLI exited: {detail}");
             }
 
             if (line.StartsWith("OK ", StringComparison.Ordinal))
@@ -180,7 +180,7 @@ internal sealed class RexProcessTransport : IRexTransport
             Reset();
             var error = line.StartsWith("ERR ", StringComparison.Ordinal)
                 ? line[4..]
-                : $"Unexpected rex.com response: {line}";
+                : $"Unexpected Rex CLI response: {line}";
             throw new RexDispatch.RexCommandException(error);
         }
         catch (Exception) when (stopping.IsCancellationRequested)
@@ -264,7 +264,7 @@ internal sealed class RexProcessTransport : IRexTransport
 
         Reset();
         var process = Process.Start(_createStartInfo())
-            ?? throw new InvalidOperationException("Could not start rex.com.");
+            ?? throw new InvalidOperationException("Could not start Rex CLI.");
         process.ErrorDataReceived += (_, args) =>
         {
             if (!string.IsNullOrWhiteSpace(args.Data))
@@ -280,10 +280,21 @@ internal sealed class RexProcessTransport : IRexTransport
         return process;
     }
 
+    internal static string ResolveExecutable(string localAppData, Func<string, bool>? fileExists = null)
+    {
+        var exists = fileExists ?? File.Exists;
+        var rexRoot = Path.Combine(localAppData, "Superlogical", "Rex");
+        var cli = Path.Combine(rexRoot, "bin", "rex.exe");
+        if (exists(cli))
+            return cli;
+
+        var legacy = Path.Combine(rexRoot, "rex.com");
+        return exists(legacy) ? legacy : cli;
+    }
+
     private static ProcessStartInfo CreateDefaultStartInfo()
     {
-        var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Superlogical", "Rex", "rex.com");
+        var executable = ResolveExecutable(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,

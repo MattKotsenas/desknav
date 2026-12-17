@@ -1,3 +1,4 @@
+using System.IO;
 using System.Diagnostics;
 
 using Akka.Actor;
@@ -209,6 +210,29 @@ public sealed class RexNavigationTests
         time.Advance(RexProcessTransport.MaxIdle + TimeSpan.FromSeconds(1));
         Assert.Equal("2", await transport.SendAsync("list", token));
         Assert.Equal(2, starts);
+    }
+
+    [Fact]
+    public void ResolveExecutablePrefersBinRexExeAndFallsBackToLegacyRexCom()
+    {
+        var root = Path.Combine("C:", "Local");
+        var modern = Path.Combine(root, "Superlogical", "Rex", "bin", "rex.exe");
+        var legacy = Path.Combine(root, "Superlogical", "Rex", "rex.com");
+
+        Assert.Equal(modern, RexProcessTransport.ResolveExecutable(root, p => p == modern || p == legacy));
+        Assert.Equal(legacy, RexProcessTransport.ResolveExecutable(root, p => p == legacy));
+        Assert.Equal(modern, RexProcessTransport.ResolveExecutable(root, _ => false));
+    }
+
+    [Fact]
+    public void ClassifyImageNameRecognizesModernAndLegacyRexExecutables()
+    {
+        Assert.Equal(DesktopApp.Rex, KeyboardDesktop.ClassifyImageName("rex.exe"));
+        Assert.Equal(DesktopApp.Rex, KeyboardDesktop.ClassifyImageName("rexapp.exe"));
+        Assert.Equal(DesktopApp.Rex, KeyboardDesktop.ClassifyImageName("RexApp.EXE"));
+        Assert.Equal(DesktopApp.Rex, KeyboardDesktop.ClassifyImageName("rex.exe.old-1797535436281332100"));
+        Assert.Equal(DesktopApp.Rex, KeyboardDesktop.ClassifyImageName("rexapp.exe.old-1797535436281332100"));
+        Assert.Equal(DesktopApp.Edge, KeyboardDesktop.ClassifyImageName("msedge.exe"));
     }
 
     private sealed class FakeTransport(Func<string, string> handle) : IRexTransport
