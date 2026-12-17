@@ -185,17 +185,6 @@ commands with uncertain outcomes. The window rule service sends its
 subscription without waiting for EOF so it can drain the initial state from
 the notification pipe. Rules query live state where their policy needs it.
 
-The Rex SSH workaround hides a Windows Terminal window titled
-`Rex SSH transport` after a show or title-change notification. The SSH
-host's shell profile supplies the title for Rex's no-PTY transport. Desknav
-checks the executable and title again before queuing the hide. The title
-is a best-effort marker: the rule assumes a dedicated transport window.
-If Terminal shares that window with other tabs, the request hides the whole
-window. The check and the hide aren't atomic. Hiding doesn't close the
-window or terminate SSH. Retire the workaround after creating and using Rex
-panes against the target OpenSSH build with the rule disabled and observing
-no extra visible consoles on the signed-in SSH host.
-
 ### UI Automation
 
 UI Automation is an external Windows interface for observing and acting on

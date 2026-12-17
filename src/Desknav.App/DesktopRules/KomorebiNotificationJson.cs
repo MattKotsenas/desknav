@@ -12,7 +12,6 @@ internal sealed record KomorebiNotificationJson(
 
     [JsonPolymorphic(TypeDiscriminatorPropertyName = "type", IgnoreUnrecognizedTypeDiscriminators = true)]
     [JsonDerivedType(typeof(Show), "Show")]
-    [JsonDerivedType(typeof(TitleUpdate), "TitleUpdate")]
     [JsonDerivedType(typeof(FocusChange), "FocusChange")]
     [JsonDerivedType(typeof(Destroy), "Destroy")]
     [JsonDerivedType(typeof(MoveToMonitor), "MoveContainerToMonitorNumber")]
@@ -23,7 +22,6 @@ internal sealed record KomorebiNotificationJson(
         [property: JsonPropertyName("content"), JsonConverter(typeof(WindowTupleConverter))]
         KomorebiWindow Window) : EventMessage;
     internal sealed record Show(KomorebiWindow Window) : WindowEvent(Window);
-    internal sealed record TitleUpdate(KomorebiWindow Window) : WindowEvent(Window);
     internal sealed record FocusChange(KomorebiWindow Window) : WindowEvent(Window);
     internal sealed record Destroy(KomorebiWindow Window) : WindowEvent(Window);
     internal sealed record MoveToMonitor([property: JsonPropertyName("content")] int MonitorIndex) : EventMessage;

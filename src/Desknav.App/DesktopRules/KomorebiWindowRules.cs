@@ -9,7 +9,6 @@ internal sealed class KomorebiWindowRules : BackgroundService
     private readonly KomorebiEventReader _reader;
     private readonly TeamsWindowPlacement _teams;
     private readonly SerenaDashboardRule _serena;
-    private readonly RexSshWindowRule _rexSsh;
     private readonly Action? _refreshBorder;
 
     public KomorebiWindowRules(
@@ -25,7 +24,6 @@ internal sealed class KomorebiWindowRules : BackgroundService
         _refreshBorder = refreshBorder;
         _teams = new TeamsWindowPlacement(client, desktop, time, logger);
         _serena = new SerenaDashboardRule(desktop, logger);
-        _rexSsh = new RexSshWindowRule(desktop, logger);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -41,7 +39,6 @@ internal sealed class KomorebiWindowRules : BackgroundService
 
         _ = _teams.Observe(message, state, cancellationToken);
         _serena.Observe(message);
-        _rexSsh.Observe(message);
         return Task.CompletedTask;
     }
 }

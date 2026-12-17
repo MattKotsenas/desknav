@@ -10,7 +10,6 @@ internal partial class WindowRuleDesktop(KeyboardDesktop keyboard)
 {
     private const uint QueryLimitedInformation = 0x1000;
     private const uint CloseMessage = 0x0010;
-    private const int HideWindow = 0;
     private const uint MonitorDefaultToNull = 0;
 
     internal virtual nint ForegroundHandle() => keyboard.ForegroundHandle();
@@ -51,9 +50,6 @@ internal partial class WindowRuleDesktop(KeyboardDesktop keyboard)
 
         return new KomorebiWindow(handle, Path.GetFileName(new string(path, 0, (int)length)), new string(title, 0, titleLength));
     }
-
-    internal virtual bool RequestHide(nint handle) =>
-        IsWindowVisible(handle) && ShowWindowAsync(handle, HideWindow);
 
     internal virtual void PostClose(nint handle)
     {
@@ -143,14 +139,6 @@ internal partial class WindowRuleDesktop(KeyboardDesktop keyboard)
 
     [LibraryImport("user32.dll")]
     private static unsafe partial int GetWindowTextW(nint handle, char* title, int capacity);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool IsWindowVisible(nint handle);
-
-    [LibraryImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool ShowWindowAsync(nint handle, int command);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
