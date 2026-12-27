@@ -4,8 +4,7 @@ Desknav provides keyboard-first Windows desktop navigation. It keeps each
 input path, state transition, and recovery action small enough to understand
 and test without loading the whole desktop stack into memory.
 
-This document defines the durable system shape. See [BACKLOG.md](BACKLOG.md)
-for implementation work.
+This document defines the durable system shape.
 
 ## Windows keyboard hook
 
