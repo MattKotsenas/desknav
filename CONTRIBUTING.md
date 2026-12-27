@@ -1,18 +1,31 @@
 # Contributing
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing a system boundary.
-Use [GitHub Issues](https://github.com/MattKotsenas/desknav/issues) for
-planned work. Describe the outcome and how to verify it. Keep investigation
-notes and open questions in the relevant issue.
+
+## Where decisions live
+
+Track planned work in [GitHub Issues](https://github.com/MattKotsenas/desknav/issues),
+not in a separate roadmap. Describe the problem, desired outcome, and how to
+verify it. Keep evidence, alternatives, open questions, and tentative decisions
+in the issue. Update the issue description when the intended outcome or
+our understanding of the problem changes.
+
+Use the pull request to explain the chosen approach and show how you verified
+it. Update lasting guidance in that same change:
+
+- Keep system principles, ownership, dependency direction, action semantics,
+  and recovery guarantees in [ARCHITECTURE.md](ARCHITECTURE.md).
+- Keep contributor practices here and operating instructions in the README
+  or the relevant guide.
+- Encode enforceable rules in types, analyzers, or tests so a future change
+  can't silently break them.
+
+## Making changes
 
 Use `dotnet` commands to add, remove, or update NuGet packages.
 
 When a change replaces a production mechanism, remove the superseded
 mechanism or keep it behind an explicit feature flag.
-
-Update durable guidance in the pull request that changes the behavior.
-Update [ARCHITECTURE.md](ARCHITECTURE.md) when ownership, dependency
-direction, action semantics, or recovery guarantees change.
 
 ## Pull requests
 
