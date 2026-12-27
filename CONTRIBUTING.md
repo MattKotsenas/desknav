@@ -1,16 +1,18 @@
 # Contributing
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing a system boundary.
-Consult [BACKLOG.md](BACKLOG.md) when selecting or changing planned work.
+Use [GitHub Issues](https://github.com/MattKotsenas/desknav/issues) for
+planned work. Describe the outcome and how to verify it. Keep investigation
+notes and open questions in the relevant issue.
 
 Use `dotnet` commands to add, remove, or update NuGet packages.
 
 When a change replaces a production mechanism, remove the superseded
 mechanism or keep it behind an explicit feature flag.
 
-Update the architecture document when a change moves ownership, dependency
-direction, action semantics, or a recovery guarantee. Update a backlog item
-when its intended outcome changes.
+Update durable guidance in the pull request that changes the behavior.
+Update [ARCHITECTURE.md](ARCHITECTURE.md) when ownership, dependency
+direction, action semantics, or recovery guarantees change.
 
 ## Pull requests
 

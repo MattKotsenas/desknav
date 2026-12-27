@@ -8,8 +8,7 @@ control, and target hints. Komorebi remains the window manager.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) defines the system values, principles,
   components, interaction paths, recovery, and verification.
-- [BACKLOG.md](BACKLOG.md) records future work in priority order and the
-  evidence required to complete each item.
+- [GitHub Issues](https://github.com/MattKotsenas/desknav/issues) tracks planned work and investigation notes.
 - [CONTRIBUTING.md](CONTRIBUTING.md) defines contribution practices,
   verification, and pull-request requirements.
 
